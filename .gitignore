@@ -4,3 +4,4 @@ profiles.json
 venv/
 .agentsafe/config.lock
 __pycache__/
+.venv-oauthplayground/
