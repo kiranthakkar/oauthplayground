@@ -1,0 +1,308 @@
+"""Connection/discovery regression checks; no OCI access or real credentials."""
+import base64
+import copy
+import io
+import json
+import threading
+import unittest
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+from unittest.mock import patch
+
+import server
+
+METADATA_URL = "https://issuer.example/.well-known/openid-configuration"
+DOCUMENT = {
+    "issuer": "https://issuer.example",
+    "authorization_endpoint": "https://issuer.example/authorize",
+    "token_endpoint": "https://issuer.example/token",
+    "jwks_uri": "https://issuer.example/keys",
+}
+CONNECTION = {
+    "connectionMode": "discovery",
+    "metadataUrl": METADATA_URL,
+    "issuer": DOCUMENT["issuer"],
+    "authorizationEndpoint": DOCUMENT["authorization_endpoint"],
+    "tokenEndpoint": DOCUMENT["token_endpoint"],
+    "discoveryLoadedAt": "2026-11-05T00:00:00Z",
+    "clientId": "test-client",
+    "clientSecret": "synthetic-secret",
+    "clientAuth": "body",
+    "redirectUri": "http://localhost:5177/",
+}
+
+
+class ProviderResponse:
+    status = 200
+
+    def __init__(self, body, url=METADATA_URL):
+        self.body = body
+        self.url = url
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        pass
+
+    def read(self, limit=-1):
+        return self.body if limit == -1 else self.body[:limit]
+
+    def geturl(self):
+        return self.url
+
+
+class MemoryStore:
+    def __init__(self):
+        self.entries = {}
+
+    def get(self, key):
+        if key not in self.entries:
+            raise server.KeyNotFoundError(key)
+        return self.entries[key]
+
+    def set(self, key, value):
+        self.entries[key] = value
+
+    def remove(self, key):
+        if key not in self.entries:
+            raise server.KeyNotFoundError(key)
+        del self.entries[key]
+
+
+class TestHandler(server.PlaygroundHandler):
+    records = []
+    memory = MemoryStore()
+
+    def profiles(self):
+        return copy.deepcopy(self.records)
+
+    def save_profiles(self, profiles):
+        self.records[:] = copy.deepcopy(profiles)
+
+    def safe(self):
+        return self.memory
+
+    def log_message(self, *args):
+        pass
+
+
+class ConnectionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.http = server.ThreadingHTTPServer(("127.0.0.1", 0), TestHandler)
+        cls.worker = threading.Thread(target=cls.http.serve_forever, daemon=True)
+        cls.worker.start()
+        cls.base = "http://127.0.0.1:" + str(cls.http.server_port)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.http.shutdown()
+        cls.http.server_close()
+        cls.worker.join()
+
+    def setUp(self):
+        TestHandler.records.clear()
+        TestHandler.memory.entries.clear()
+
+    def call(self, path, payload=None, method=None):
+        request = Request(
+            self.base + path,
+            data=json.dumps(payload).encode() if payload is not None else None,
+            headers={"Content-Type": "application/json"},
+            method=method or ("POST" if payload is not None else "GET"),
+        )
+        try:
+            response = urlopen(request, timeout=3)
+        except HTTPError as error:
+            response = error
+        with response:
+            raw = response.read()
+            return response.status, json.loads(raw) if raw and raw.startswith((b"{", b"[")) else raw
+
+    def save(self, **changes):
+        return self.call("/api/profiles", {**CONNECTION, "id": "test-profile", "name": "Test connection", **changes})
+
+    def test_discovery_does_not_need_agent_safe(self):
+        with patch.object(server, "build_opener") as opener, patch.object(TestHandler, "safe", side_effect=AssertionError("Discovery accessed KMS")):
+            opener.return_value.open.return_value = ProviderResponse(json.dumps(DOCUMENT).encode())
+            status, body = self.call("/api/discovery", {"metadataUrl": METADATA_URL})
+        self.assertEqual(status, 200)
+        self.assertEqual(body["tokenEndpoint"], DOCUMENT["token_endpoint"])
+        self.assertEqual(body["metadataUrl"], METADATA_URL)
+        self.assertNotIn("jwks_uri", body)
+        self.assertIn("discoveryLoadedAt", body)
+
+    def test_idcs_shared_issuer_and_relative_endpoints(self):
+        document = {
+            "issuer": "https://identity.oraclecloud.com/",
+            "authorization_endpoint": "/oauth2/v1/authorize",
+            "token_endpoint": "/oauth2/v1/token",
+        }
+        with patch.object(server, "build_opener") as opener:
+            opener.return_value.open.return_value = ProviderResponse(json.dumps(document).encode())
+            status, body = self.call("/api/discovery", {"metadataUrl": METADATA_URL})
+        self.assertEqual(status, 200)
+        self.assertEqual(body["issuer"], "https://identity.oraclecloud.com/")
+        self.assertEqual(body["authorizationEndpoint"], "https://issuer.example/oauth2/v1/authorize")
+        self.assertEqual(body["tokenEndpoint"], "https://issuer.example/oauth2/v1/token")
+
+    def test_invalid_discovery_urls_never_make_network_requests(self):
+        with patch.object(server, "build_opener") as opener:
+            for url in ("http://issuer.example/config", "https://user:pass@issuer.example/config", "https://issuer.example/config#fragment", None):
+                with self.subTest(url=url):
+                    status, body = self.call("/api/discovery", {"metadataUrl": url})
+                    self.assertEqual(status, 400)
+            opener.assert_not_called()
+
+    def test_discovery_rejects_non_object_input(self):
+        self.assertEqual(self.call("/api/discovery", [METADATA_URL])[0], 400)
+
+    def test_discovery_validates_response(self):
+        documents = [
+            [],
+            {},
+            {**DOCUMENT, "token_endpoint": "http://issuer.example/token"},
+            {**DOCUMENT, "authorization_endpoint": None},
+            {**DOCUMENT, "issuer": "https://issuer.example?bad=true"},
+            {**DOCUMENT, "issuer": "http://invalid.example"},
+        ]
+        with patch.object(server, "build_opener") as opener:
+            for document in documents:
+                with self.subTest(document=document):
+                    opener.return_value.open.return_value = ProviderResponse(json.dumps(document).encode())
+                    self.assertEqual(self.call("/api/discovery", {"metadataUrl": METADATA_URL})[0], 400)
+
+    def test_missing_issuer_identifies_the_document_field(self):
+        document = {key: value for key, value in DOCUMENT.items() if key != "issuer"}
+        with patch.object(server, "build_opener") as opener:
+            opener.return_value.open.return_value = ProviderResponse(json.dumps(document).encode())
+            status, body = self.call("/api/discovery", {"metadataUrl": METADATA_URL})
+        self.assertEqual(status, 400)
+        self.assertIn("downloaded JSON", body["error"])
+        self.assertIn("issuer", body["error"])
+        self.assertIn("/.well-known/openid-configuration", body["error"])
+
+    def test_non_string_issuer_has_specific_error(self):
+        with patch.object(server, "build_opener") as opener:
+            opener.return_value.open.return_value = ProviderResponse(json.dumps({**DOCUMENT, "issuer": {}}).encode())
+            status, body = self.call("/api/discovery", {"metadataUrl": METADATA_URL})
+        self.assertEqual(status, 400)
+        self.assertIn("field 'issuer' must be a string", body["error"])
+
+    def test_discovery_invalid_json_and_size_limit(self):
+        with patch.object(server, "build_opener") as opener:
+            for raw in (b"<html>error</html>", b"x" * (1024 * 1024 + 1)):
+                opener.return_value.open.return_value = ProviderResponse(raw)
+                self.assertEqual(self.call("/api/discovery", {"metadataUrl": METADATA_URL})[0], 400)
+
+    def test_discovery_network_errors_are_clear(self):
+        with patch.object(server, "build_opener") as opener:
+            opener.return_value.open.side_effect = URLError("synthetic timeout")
+            status, body = self.call("/api/discovery", {"metadataUrl": METADATA_URL})
+        self.assertEqual(status, 400)
+        self.assertIn("Could not reach", body["error"])
+
+    def test_discovery_http_error_body_is_not_forwarded(self):
+        with patch.object(server, "build_opener") as opener:
+            opener.return_value.open.side_effect = HTTPError(METADATA_URL, 403, "Forbidden", {}, io.BytesIO(b"do-not-forward-this"))
+            status, body = self.call("/api/discovery", {"metadataUrl": METADATA_URL})
+        self.assertEqual(status, 400)
+        self.assertIn("HTTP 403", body["error"])
+        self.assertNotIn("do-not-forward", json.dumps(body))
+
+    def test_discovery_redirect_cannot_downgrade_https(self):
+        handler = server.HTTPSDiscoveryRedirect()
+        with self.assertRaises(ValueError):
+            handler.redirect_request(Request(METADATA_URL), None, 302, "Found", {}, "http://issuer.example/config")
+
+    def test_saved_snapshot_round_trips_without_secret_or_flow_settings(self):
+        status, saved = self.save(customScopes="never-persist", nonce="never-persist")
+        self.assertEqual(status, 200)
+        self.assertNotIn("clientSecret", saved)
+        self.assertTrue(saved["hasClientSecret"])
+        with patch.object(server, "build_opener", side_effect=AssertionError("Profile load fetched metadata")):
+            status, profiles = self.call("/api/profiles")
+        self.assertEqual(status, 200)
+        self.assertEqual(profiles[0]["metadataUrl"], METADATA_URL)
+        self.assertEqual(profiles[0]["clientAuth"], "body")
+        self.assertNotIn("clientSecret", profiles[0])
+        self.assertNotIn("customScopes", profiles[0])
+        stored = json.loads(TestHandler.memory.entries["oauth-profile:test-profile"])
+        self.assertEqual(stored["clientSecret"], "synthetic-secret")
+        self.assertNotIn("nonce", stored)
+        self.assertEqual(set(TestHandler.records[0]), {"id", "name", "updatedAt"})
+
+    def test_blank_secret_retains_saved_secret_on_update(self):
+        self.save()
+        self.save(clientSecret="", name="Renamed")
+        stored = json.loads(TestHandler.memory.entries["oauth-profile:test-profile"])
+        self.assertEqual(stored["clientSecret"], "synthetic-secret")
+
+    def test_manual_profile_needs_no_discovery(self):
+        status, _ = self.save(connectionMode="manual", metadataUrl="", issuer="", discoveryLoadedAt="", authorizationEndpoint="")
+        self.assertEqual(status, 200)
+
+    def test_discovery_profile_must_have_loaded_snapshot(self):
+        self.assertEqual(self.save(discoveryLoadedAt="")[0], 400)
+
+    def test_live_fields_and_saved_secret_are_used_for_exchange(self):
+        self.save()
+        payload = {**CONNECTION, "clientSecret": "", "clientAuth": "basic", "profileId": "test-profile", "params": {"grant_type": "client_credentials"}}
+        with patch.object(server, "urlopen", return_value=ProviderResponse(b'{"access_token":"synthetic-access"}')) as provider:
+            status, _ = self.call("/api/token", payload)
+        self.assertEqual(status, 200)
+        request = provider.call_args.args[0]
+        expected = base64.b64encode(b"test-client:synthetic-secret").decode()
+        self.assertEqual(request.get_header("Authorization"), "Basic " + expected)
+
+    def test_changed_endpoint_requires_reentering_saved_secret(self):
+        self.save()
+        payload = {**CONNECTION, "clientSecret": "", "tokenEndpoint": "https://other.example/token", "profileId": "test-profile", "params": {}}
+        with patch.object(server, "urlopen") as provider:
+            status, body = self.call("/api/token", payload)
+        self.assertEqual(status, 400)
+        self.assertIn("Enter the client secret again", body["error"])
+        provider.assert_not_called()
+
+    def test_unsaved_manual_exchange_uses_visible_endpoint(self):
+        payload = {**CONNECTION, "profileId": "", "tokenEndpoint": "https://other.example/token", "params": {"grant_type": "client_credentials"}}
+        with patch.object(server, "urlopen", return_value=ProviderResponse(b'{"access_token":"synthetic-access"}')) as provider, patch.object(TestHandler, "safe", side_effect=AssertionError("Unsaved flow accessed KMS")):
+            self.assertEqual(self.call("/api/token", payload)[0], 200)
+        self.assertEqual(provider.call_args.args[0].full_url, payload["tokenEndpoint"])
+
+    def test_public_client_never_sends_secret(self):
+        self.save()
+        payload = {**CONNECTION, "clientSecret": "", "clientAuth": "none", "profileId": "test-profile", "params": {"grant_type": "client_credentials"}}
+        with patch.object(server, "urlopen", return_value=ProviderResponse(b'{"access_token":"synthetic-access"}')) as provider:
+            self.assertEqual(self.call("/api/token", payload)[0], 200)
+        request = provider.call_args.args[0]
+        self.assertIsNone(request.get_header("Authorization"))
+        self.assertNotIn(b"client_secret", request.data)
+        self.assertIn(b"client_id=test-client", request.data)
+
+    def test_all_grants_share_connection_and_correct_parameters(self):
+        for route, params, expected in [
+            ("/api/token", {"params": {"grant_type": "authorization_code", "code": "synthetic-code", "code_verifier": "synthetic-verifier"}}, b"grant_type=authorization_code"),
+            ("/api/id-token-to-id-jag", {"idToken": "synthetic-id", "resource": "https://resource.example", "scope": "read"}, b"subject_token=synthetic-id"),
+            ("/api/id-jag-to-access-token", {"idJagToken": "synthetic-jag", "scope": "read"}, b"assertion=synthetic-jag"),
+        ]:
+            with self.subTest(route=route), patch.object(server, "urlopen", return_value=ProviderResponse(b'{"access_token":"synthetic-access"}')) as provider:
+                self.assertEqual(self.call(route, {**CONNECTION, **params})[0], 200)
+                self.assertIn(expected, provider.call_args.args[0].data)
+                self.assertEqual(provider.call_args.args[0].full_url, CONNECTION["tokenEndpoint"])
+
+    def test_project_files_are_not_served(self):
+        for path in ("/server.py", "/profiles.json", "/appconfig", "/.agentsafe/config", "/requirements.txt", "/README.md", "/.venv-oauthplayground/pyvenv.cfg"):
+            for method in ("GET", "HEAD"):
+                with self.subTest(path=path, method=method):
+                    self.assertEqual(self.call(path, method=method)[0], 404)
+
+    def test_app_shell_is_served(self):
+        status, body = self.call("/")
+        self.assertEqual(status, 200)
+        self.assertIn(b"OpenID configuration URL", body)
+
+
+if __name__ == "__main__":
+    unittest.main()

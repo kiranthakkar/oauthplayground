@@ -8,8 +8,8 @@ from datetime import UTC, datetime
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urlsplit
-from urllib.request import Request, urlopen
+from urllib.parse import urlencode, urljoin, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 from agentsafe import AgentSafe, AgentSafeError, KeyNotFoundError
 
@@ -20,6 +20,11 @@ PORT = int(os.environ.get("PORT", "5177"))
 PROFILE_SCHEMA_VERSION = 2
 METADATA_KEYS = {"id", "name", "updatedAt"}
 PROFILE_CONFIG_KEYS = {
+    "connectionMode",
+    "metadataUrl",
+    "issuer",
+    "discoveryLoadedAt",
+    "clientAuth",
     "authorizationEndpoint",
     "tokenEndpoint",
     "clientId",
@@ -35,6 +40,79 @@ class SecretStoreNotInitialized(AgentSafeError):
 
 def now():
     return datetime.now(UTC).isoformat().replace("+00:00", "Z")
+
+
+def https_url(value, label):
+    """Validate URLs before any provider request or profile write."""
+    if not isinstance(value, str):
+        raise ValueError(f"{label} must be an HTTPS URL.")
+    try:
+        parsed = urlsplit(value)
+        _ = parsed.port  # Force validation of an explicitly supplied port.
+    except ValueError:
+        raise ValueError(f"{label} must be an HTTPS URL.") from None
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.fragment:
+        raise ValueError(f"{label} must be an HTTPS URL without credentials or a fragment.")
+    return value
+
+
+class HTTPSDiscoveryRedirect(HTTPRedirectHandler):
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        https_url(new_url, "Metadata redirect")
+        return super().redirect_request(request, response, code, message, headers, new_url)
+
+
+def discover_provider(metadata_url):
+    """Fetch only provider connection fields; discovery never accesses AgentSafe."""
+    https_url(metadata_url, "OpenID configuration URL")
+    request = Request(metadata_url, headers={"Accept": "application/json"})
+    try:
+        with build_opener(HTTPSDiscoveryRedirect()).open(request, timeout=15) as response:
+            document_url = https_url(response.geturl(), "Metadata response URL")
+            raw = response.read(1024 * 1024 + 1)
+        if len(raw) > 1024 * 1024:
+            raise ValueError("Provider metadata exceeds the 1 MiB limit.")
+        document = json.loads(raw)
+    except HTTPError as error:
+        error.close()
+        raise ValueError(f"Metadata request failed (HTTP {error.code}).") from None
+    except (URLError, TimeoutError) as error:
+        raise ValueError("Could not reach the metadata URL. Check the URL and network connection.") from error
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise ValueError("The metadata URL did not return a JSON document.") from None
+    if not isinstance(document, dict):
+        raise ValueError("Provider metadata must be a JSON object.")
+    required = ("issuer", "authorization_endpoint", "token_endpoint")
+    missing = [key for key in required if key not in document or document[key] is None]
+    if missing:
+        fields = ", ".join(missing)
+        raise ValueError(
+            f"The downloaded JSON is missing required OpenID metadata fields: {fields}. "
+            "Use the full discovery document URL, usually ending in "
+            "/.well-known/openid-configuration, rather than the provider homepage or an API endpoint."
+        )
+    if not isinstance(document["issuer"], str):
+        raise ValueError("The downloaded metadata field 'issuer' must be a string containing the provider's HTTPS issuer URL.")
+    if not document["issuer"]:
+        raise ValueError("The downloaded metadata field 'issuer' is empty; an HTTPS issuer URL is required.")
+    issuer = https_url(document["issuer"], "The downloaded metadata field 'issuer'")
+    if urlsplit(issuer).query:
+        raise ValueError("Metadata issuer must not contain a query string.")
+    # The user supplies an explicit document URL, not an expected issuer.
+    # IDCS, for example, uses a shared issuer with tenant-specific metadata URLs.
+    def endpoint(key, label):
+        value = document.get(key)
+        if isinstance(value, str) and value.startswith("/") and not value.startswith("//"):
+            value = urljoin(document_url, value)
+        return https_url(value, label)
+
+    return {
+        "metadataUrl": metadata_url,
+        "issuer": issuer,
+        "authorizationEndpoint": endpoint("authorization_endpoint", "Metadata authorization endpoint"),
+        "tokenEndpoint": endpoint("token_endpoint", "Metadata token endpoint"),
+        "discoveryLoadedAt": now(),
+    }
 
 
 class PlaygroundHandler(SimpleHTTPRequestHandler):
@@ -195,6 +273,18 @@ class PlaygroundHandler(SimpleHTTPRequestHandler):
     def save_profile(self, incoming):
         if not incoming.get("id") or not incoming.get("name"):
             raise ValueError("A profile name is required.")
+        if incoming.get("connectionMode", "manual") not in ("manual", "discovery"):
+            raise ValueError("Unknown connection method.")
+        https_url(incoming.get("tokenEndpoint"), "Token endpoint")
+        if incoming.get("authorizationEndpoint"):
+            https_url(incoming["authorizationEndpoint"], "Authorization endpoint")
+        if incoming.get("connectionMode") == "discovery":
+            https_url(incoming.get("metadataUrl"), "OpenID configuration URL")
+            https_url(incoming.get("issuer"), "Issuer")
+            if not incoming.get("discoveryLoadedAt"):
+                raise ValueError("Load provider configuration before saving.")
+        if incoming.get("clientAuth", "basic") not in ("basic", "body", "none"):
+            raise ValueError("Unknown client authentication method.")
         profiles = self.migrate_legacy_profiles(self.profiles())
         existing = next((profile for profile in profiles if profile.get("id") == incoming["id"]), None)
         config = {key: value for key, value in incoming.items() if key in PROFILE_CONFIG_KEYS}
@@ -210,6 +300,13 @@ class PlaygroundHandler(SimpleHTTPRequestHandler):
         record = {"id": incoming["id"], "name": incoming["name"], "updatedAt": now()}
         self.save_profiles([profile for profile in profiles if profile.get("id") != record["id"]] + [record])
         return {**record, **{key: value for key, value in config.items() if key != "clientSecret"}, "hasClientSecret": bool(config.get("clientSecret"))}
+
+    def do_HEAD(self):
+        if urlsplit(self.path).path not in ("/", "/index.html"):
+            self.send_response(404)
+            self.end_headers()
+            return
+        return super().do_HEAD()
 
     def do_GET(self):
         path = urlsplit(self.path).path
@@ -236,6 +333,14 @@ class PlaygroundHandler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
+        if self.path == "/api/discovery":
+            try:
+                payload = self.read_body()
+                if not isinstance(payload, dict):
+                    raise ValueError("A JSON object is required.")
+                return self.send_json(200, discover_provider(payload.get("metadataUrl")))
+            except (ValueError, UnicodeDecodeError) as error:
+                return self.send_json(400, {"error": str(error)})
         if self.path == "/api/profiles":
             try:
                 return self.send_json(200, self.save_profile(self.read_body()))
@@ -252,10 +357,13 @@ class PlaygroundHandler(SimpleHTTPRequestHandler):
         try:
             payload = self.read_body()
             profile_id = payload.get("profileId", "")
-            config = self.read_config(profile_id) if profile_id else payload
-            endpoint = config.get("tokenEndpoint", "")
-            if not endpoint.startswith("https://"):
-                raise ValueError("A HTTPS token endpoint is required.")
+            stored = self.read_config(profile_id) if profile_id else {}
+            config = {**stored, **{key: value for key, value in payload.items() if key in PROFILE_CONFIG_KEYS}}
+            if profile_id and not config.get("clientSecret") and config.get("clientAuth") != "none":
+                if stored.get("clientSecret") and any(config.get(key) != stored.get(key) for key in ("clientId", "tokenEndpoint")):
+                    raise ValueError("Enter the client secret again after changing the client ID or token endpoint.")
+                config["clientSecret"] = stored.get("clientSecret", "")
+            endpoint = https_url(config.get("tokenEndpoint"), "Token endpoint")
             if self.path == "/api/id-token-to-id-jag":
                 id_token = payload.get("idToken", "")
                 if not isinstance(id_token, str) or not id_token:
@@ -287,7 +395,7 @@ class PlaygroundHandler(SimpleHTTPRequestHandler):
                 headers["Authorization"] = f"Basic {credential}"
             elif client_id:
                 params["client_id"] = client_id
-            if client_auth != "basic" and secret:
+            if client_auth == "body" and secret:
                 params["client_secret"] = secret
             request = Request(endpoint, data=urlencode(params).encode(), headers=headers, method="POST")
             with urlopen(request, timeout=30) as response:

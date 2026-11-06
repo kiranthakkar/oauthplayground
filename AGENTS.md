@@ -28,6 +28,12 @@ venv/bin/python server.py
 
 ## Browser-state requirements
 
+- One shared connection panel supplies provider and client settings to every flow; scopes, nonce, prompt, extra parameters and pasted tokens stay flow-specific.
+- Discovery is the default connection mode; manual endpoint entry remains available as an advanced mode.
+- Loading a saved profile uses its saved endpoint snapshot and must never automatically refresh discovery.
+- Changed metadata endpoints/issuer require explicit review and acceptance. Changing the metadata URL requires successfully loading it before saving or executing a flow.
+- In-flight discovery must not overwrite a different connection selected while the request was pending.
+
 - Token responses are scoped to a flow key in `tokenResultsByFlow`; never reuse a token from another tab.
 - Switching tabs must immediately re-render the response panel for the selected flow. Hide it when that flow has no result.
 - An exchange records the flow that initiated it before the network request, so changing tabs during an in-flight request cannot misfile its response.
@@ -39,7 +45,7 @@ venv/bin/python server.py
 ## Profile-storage requirements
 
 - `profiles.json` stores metadata only: profile ID, display name, and update timestamp.
-- The saved connection fields—authorization endpoint, token endpoint, client ID, client secret, and redirect URI—are an OCI KMS-encrypted JSON blob in `appconfig` under `oauth-profile:<profile-id>`.
+- The saved connection fields—connection mode, metadata URL, issuer, discovery timestamp, authorization endpoint, token endpoint, client ID, client secret, client authentication method, and redirect URI—are an OCI KMS-encrypted JSON blob in `appconfig` under `oauth-profile:<profile-id>`.
 - Never return a client secret from the profiles API. A blank secret in the edit form means retain the saved secret.
 - AgentSafe configuration is project-local at `.agentsafe/config` and requires `profile`, `crypto_endpoint`, and `key_id`. Do not add a `compartment` or application-name requirement; the pinned AgentSafe CLI does not support them.
 - If configured AgentSafe has no `appconfig`, `PlaygroundHandler.safe()` must create a secure empty store before reads. Do not treat an absent store as uninitialized.
@@ -56,7 +62,12 @@ venv/bin/python server.py
 
 ## Verification
 
-There is no automated test suite. At minimum after UI edits, validate inline JavaScript syntax:
+Run the isolated regression checks (synthetic provider responses and an in-memory profile store; no OCI credentials):
+
+    .venv-oauthplayground/bin/python -m unittest discover -s tests -v
+    node tests/test_frontend.cjs
+
+Use the configured virtual environment if it has a different name. After UI edits, also validate inline JavaScript syntax:
 
 ```sh
 node -e "const fs=require('fs'); const html=fs.readFileSync('index.html','utf8'); [...html.matchAll(/<script>([\\s\\S]*?)<\\/script>/g)].forEach((match) => new Function(match[1]));"

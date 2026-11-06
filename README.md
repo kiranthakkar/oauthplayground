@@ -4,7 +4,7 @@ OAuth Playground is a loopback-only developer utility for exercising OAuth and O
 
 ## Features
 
-- OIDC Authorization Code + PKCE, including state and nonce validation.
+- OIDC Authorization Code + PKCE, with state validation and a generated nonce.
 - OAuth 2.0 Client Credentials (2-legged).
 - Delegated Authorization Code + PKCE with custom scopes and additional authorization parameters (3-legged).
 - RFC 8693 ID token → ID-JAG token exchange.
@@ -25,6 +25,47 @@ venv/bin/python server.py
 ```
 
 Open [http://localhost:5177](http://localhost:5177). For authorization-code flows, register that exact URL as a redirect URI with the test identity provider. The server listens only on `127.0.0.1`; token endpoints must use HTTPS.
+
+## Configure a connection
+
+The connection panel above the flow tabs is shared by all five flows. A profile
+represents one authorization server and one registered client.
+
+1. Paste the full HTTPS OpenID configuration URL, for example
+   https://issuer.example.com/.well-known/openid-configuration.
+2. Click **Load configuration**. The issuer, authorization endpoint and token
+   endpoint are displayed as read-only fields.
+3. Enter your client ID, optional client secret, client authentication method and
+   registered redirect URI.
+4. Optionally name and save the profile, then choose a flow and its scopes.
+
+Choose **Manual endpoints (Advanced)** for providers without discovery or for
+custom endpoint testing. Token-only flows do not require an authorization
+endpoint. Authorization endpoint and redirect URI are greyed out and disabled in
+Client Credentials and both ID-JAG exchange tabs; their values remain in the
+connection and saved profile. The authorization-code tabs enable them again.
+Discovery-loaded endpoints stay read-only in every tab.
+Select the target domain's profile for an ID-JAG-to-access-token exchange.
+
+Profiles store the metadata URL, issuer, resolved endpoints, fetch timestamp,
+client ID, client secret, client authentication method and redirect URI. Scopes,
+nonce, prompt, extra authorization parameters and pasted tokens are not saved.
+Loading a profile uses its saved endpoints without contacting the metadata URL.
+Use **Refresh provider configuration** to fetch again; changed issuer/endpoints
+must be reviewed and explicitly applied, then saved to persist.
+
+Changing the metadata URL requires loading that URL before saving or running a
+flow. Failed discovery preserves the previous endpoints. Unsaved connection
+edits are used for token requests; when changing a saved connection's client ID
+or token endpoint, re-enter its secret or explicitly save the edited connection
+before reusing its stored secret. Saved secrets are never returned to the browser.
+
+Discovery uses a local relay, requires HTTPS (including redirects), limits
+responses to 1 MiB and does not depend on AgentSafe. It resolves connection
+settings; it does not verify token signatures or validate the ID-token nonce.
+An explicit metadata URL may have a different hostname from the returned issuer,
+as in [Oracle IDCS metadata](https://docs.oracle.com/en/cloud/paas/identity-cloud/idcsa/op-well-known-openid-configuration-get.html).
+Root-relative endpoint paths are resolved against the fetched document URL.
 
 ## Flows and response display
 
@@ -52,7 +93,7 @@ agentsafe init --profile DEFAULT \
 
 This writes the project-local KMS configuration to `.agentsafe/config`. The playground validates `profile`, `crypto_endpoint`, and `key_id`. When this configuration is valid and `appconfig` does not exist yet, the server automatically creates an empty encrypted-store file with owner-only permissions.
 
-`profiles.json` contains only profile metadata (ID, name, and timestamp). The authorization endpoint, token endpoint, client ID, client secret, and redirect URI are stored together as an OCI KMS-encrypted blob in `appconfig`, keyed as `oauth-profile:<profile-id>`. Client secrets are never returned to the browser. Existing plaintext legacy profile data is migrated only after encryption succeeds.
+`profiles.json` contains only profile metadata (ID, name, and timestamp). The connection fields described above are stored together as an OCI KMS-encrypted blob in `appconfig`, keyed as `oauth-profile:<profile-id>`. Client secrets are never returned to the browser. Existing plaintext legacy profile data is migrated only after encryption succeeds.
 
 ## Security notes
 
@@ -61,3 +102,16 @@ This writes the project-local KMS configuration to `.agentsafe/config`. The play
 - The browser keeps pending PKCE state and request traces in session storage.
 - Traces redact secrets, tokens, authorization codes, PKCE verifiers, and nonces by default. The temporary **Show secrets** control overrides that redaction for the current browser session.
 - Token responses are shown separately from traces so they can be copied or decoded locally.
+
+
+## Verification
+
+The regression checks use synthetic provider responses and an in-memory profile
+store; they do not call OCI KMS or use real credentials:
+
+    .venv-oauthplayground/bin/python -m unittest discover -s tests -v
+    node tests/test_frontend.cjs
+
+If your environment is named venv, use venv/bin/python instead. For a real
+provider test, run the server using your configured environment and load the
+provider's metadata URL in the shared connection panel.
