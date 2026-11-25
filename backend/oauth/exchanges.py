@@ -1,0 +1,28 @@
+"""Current ID-JAG request parameters, preserved without protocol changes."""
+
+
+def exchange_parameters(path, payload):
+    if path == "/api/id-token-to-id-jag":
+        id_token = payload.get("idToken", "")
+        if not isinstance(id_token, str) or not id_token:
+            raise ValueError("An ID token is required for ID-JAG token exchange.")
+        params = {
+            "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+            "requested_token_type": "urn:ietf:params:oauth:token-type:id-jag",
+            "subject_token": id_token,
+            "subject_token_type": "urn:ietf:params:oauth:token-type:id_token",
+            "scope": payload.get("scope", ""),
+            "resource": payload.get("resource", ""),
+        }
+    elif path == "/api/id-jag-to-access-token":
+        id_jag_token = payload.get("idJagToken", "")
+        if not isinstance(id_jag_token, str) or not id_jag_token:
+            raise ValueError("An ID-JAG token is required for access token exchange.")
+        params = {
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": id_jag_token,
+            "scope": payload.get("scope", ""),
+        }
+    else:
+        raise ValueError("Unknown token exchange.")
+    return params

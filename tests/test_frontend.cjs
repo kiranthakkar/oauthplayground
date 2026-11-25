@@ -1,11 +1,17 @@
 // Run with: node tests/test_frontend.cjs
-// Exercise the real inline JavaScript with a DOM adapter and synthetic responses.
-const fs=require('fs'), vm=require('vm'), assert=require('assert/strict');
+// Exercise real browser modules with a DOM adapter and synthetic responses.
+// Native modules are loaded unchanged in a fresh VM for each scenario.
+// Relaunch with Node's VM-module flag so the normal test command stays simple.
+if (!require('vm').SourceTextModule) {
+  const result=require('child_process').spawnSync(process.execPath,
+    ['--experimental-vm-modules', '--disable-warning=ExperimentalWarning', __filename],
+    {stdio:'inherit'});
+  process.exit(result.status ?? 1);
+}
+const fs=require('fs'), path=require('path'), vm=require('vm'), assert=require('assert/strict');
 const {webcrypto}=require('crypto');
-const html=fs.readFileSync('index.html','utf8');
-const source=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(x=>x[1]).join('\n');
-const setup=source.slice(0,source.indexOf("resetConnection();\nselectFlow('oidc');"));
-function environment(){
+const moduleRoot=path.resolve('frontend/js');
+async function environment(){
   const elements=new Map();
   class Element{
     constructor(){this.value='';this.checked=false;this.hidden=false;this.textContent='';this.innerHTML='';this.listeners={};this.style={};this.classList={toggle(){}};}
@@ -15,9 +21,9 @@ function environment(){
     append(...items){(this.children||=[]).push(...items);}
     replaceChildren(...items){this.children=items;}
     add(item){this.append(item);}
-    after(){}
+    after(element){elements.set('#'+element.id,element);}
   }
-  const get=selector=>{if(!elements.has(selector))elements.set(selector,new Element());return elements.get(selector);};
+  const get=selector=>{if(selector==='#tokenResult'&&!elements.has(selector))return null;if(!elements.has(selector))elements.set(selector,new Element());return elements.get(selector);};
   const keys=['connectionMode','metadataUrl','issuer','authorizationEndpoint','tokenEndpoint','clientId','clientSecret','clientAuth','redirectUri','discoveryLoadedAt'];
   const inputs=keys.map(key=>{const input=get('[data-connection="'+key+'"]');input.dataset={connection:key};return input;});
   const memory=new Map();
@@ -26,17 +32,35 @@ function environment(){
     sessionStorage:{getItem:key=>memory.get(key)||null,setItem:(key,value)=>memory.set(key,value),removeItem:key=>memory.delete(key)},
     location:{origin:'http://localhost:5177',search:'',pathname:'/',assign(){}},
     history:{replaceState(){}},navigator:{clipboard:{writeText:async()=>{}}},
-    URL,URLSearchParams,Date,TextEncoder,TextDecoder,Uint8Array,atob,btoa,crypto:webcrypto,
+    setTimeout,URL,URLSearchParams,Date,TextEncoder,TextDecoder,Uint8Array,atob,btoa,crypto:webcrypto,
     Option:class{constructor(text,value){this.text=text;this.value=value;}},
     confirm:()=>true,fetch:async()=>{throw Error('Unexpected network request');},assert
   });
-  vm.runInContext(setup,ctx);
-  vm.runInContext('resetConnection();',ctx);
+  const modules=new Map();
+  function load(filename){
+    filename=path.resolve(filename);
+    if(!filename.startsWith(moduleRoot+path.sep))throw Error('Module outside frontend: '+filename);
+    if(!modules.has(filename)){
+      modules.set(filename,new vm.SourceTextModule(fs.readFileSync(filename,'utf8'),{context:ctx,identifier:filename}));
+    }
+    return modules.get(filename);
+  }
+  const entry=load(path.join(moduleRoot,'app.js'));
+  await entry.link((specifier,referencing)=>load(path.resolve(path.dirname(referencing.identifier),specifier)));
+  await entry.evaluate();
+  // Live accessors preserve module bindings; no concatenation or source rewriting.
+  for(const module of modules.values()){
+    for(const name of Object.keys(module.namespace)){
+      Object.defineProperty(ctx,name,{configurable:true,get:()=>module.namespace[name]});
+    }
+  }
+  Object.defineProperty(ctx,'flow',{get:()=>ctx.state.flow,set:value=>{ctx.state.flow=value;}});
+  vm.runInContext('bindControls();resetConnection();',ctx);
   return ctx;
 }
 const metadata={metadataUrl:'https://issuer.example/.well-known/openid-configuration',issuer:'https://issuer.example',authorizationEndpoint:'https://issuer.example/authorize',tokenEndpoint:'https://issuer.example/token',discoveryLoadedAt:'2026-11-05T00:00:00Z'};
 let passed=0;
-async function check(name,code){const ctx=environment();ctx.metadata=metadata;await vm.runInContext('(async()=>{'+code+'})()',ctx);passed++;console.log('PASS:',name);}
+async function check(name,code){const ctx=await environment();ctx.metadata=metadata;await vm.runInContext('(async()=>{'+code+'})()',ctx);passed++;console.log('PASS:',name);}
 (async()=>{
   await check('unloaded discovery blocks a flow',
     "setConnectionValue('clientId','test'); assert.match(connectionError(),/Load the current/);");
@@ -58,7 +82,7 @@ async function check(name,code){const ctx=environment();ctx.metadata=metadata;aw
     "let finish;flow='twoleg';fetch=()=>new Promise(resolve=>finish=resolve);const loading=requestToken({flow:'twoleg',clientId:'test'},{grant_type:'client_credentials'});flow='idjag';finish({ok:true,status:200,text:async()=>JSON.stringify({access_token:'synthetic-access'})});await loading;assert.equal(tokenResultsByFlow.twoleg.body.access_token,'synthetic-access');assert.equal(tokenResultsByFlow.idjag,undefined);");
   await check('trace copying masks credentials, assertions, tokens and URL nonce',
     "addTrace('Synthetic',{clientSecret:'test-secret',assertion:'test-jag',access_token:'test-access',url:'https://issuer.example/authorize?nonce=test-nonce',tokenEndpoint:metadata.tokenEndpoint});let copied;navigator.clipboard.writeText=async text=>{copied=text;};await $('#copyTrace').onclick();for(const v of ['test-secret','test-jag','test-access','test-nonce'])assert.equal(copied.includes(v),false);assert.equal(copied.includes(metadata.tokenEndpoint),true);");
-  const callback=source.slice(source.indexOf('const query = new URLSearchParams(location.search);'),source.indexOf('loadProfiles().catch'));
+  const callback='handleCallback();';
   await check('callback with no pending state blocks code exchange',
     "location.search='?code=test&state=unexpected';"+callback+"assert.equal($('#exchange').hidden,true);");
   await check('valid authorization callback restores its originating flow',
@@ -71,5 +95,17 @@ async function check(name,code){const ctx=environment();ctx.metadata=metadata;aw
     "setConnectionValue('connectionMode','manual');renderConnectionMode();setConnectionValue('authorizationEndpoint',metadata.authorizationEndpoint);setConnectionValue('redirectUri','http://localhost:5177/custom-callback');for(const key of ['twoleg','idjag','jagaccess','oidc','threeleg']){selectFlow(key);const inactive=['twoleg','idjag','jagaccess'].includes(key);assert.equal($('[data-connection=\"authorizationEndpoint\"]').disabled,inactive);assert.equal($('[data-connection=\"redirectUri\"]').disabled,inactive);assert.equal(connectionValue('authorizationEndpoint'),metadata.authorizationEndpoint);assert.equal(connectionFields().redirectUri,'http://localhost:5177/custom-callback');assert.equal($('[data-connection=\"authorizationEndpoint\"]').readOnly,false);assert.notEqual($('[data-connection=\"tokenEndpoint\"]').disabled,true);}");
   await check('loading discovery or profiles preserves flow applicability and discovery read-only state',
     "selectFlow('twoleg');applyDiscovery(metadata);assert.equal($('[data-connection=\"authorizationEndpoint\"]').disabled,true);assert.equal($('[data-connection=\"tokenEndpoint\"]').readOnly,true);applyProfile({...metadata,id:'p',name:'Saved',connectionMode:'discovery',redirectUri:'http://localhost:5177/callback'});assert.equal($('[data-connection=\"redirectUri\"]').disabled,true);selectFlow('oidc');assert.equal($('[data-connection=\"redirectUri\"]').disabled,false);assert.equal($('[data-connection=\"authorizationEndpoint\"]').disabled,false);assert.equal($('[data-connection=\"authorizationEndpoint\"]').readOnly,true);assert.equal(connectionValue('redirectUri'),'http://localhost:5177/callback');");
+  await check("token layouts and copy controls follow the active flow",
+    "let copied;navigator.clipboard.writeText=async text=>{copied=text;};for(const key of ['oidc','twoleg','threeleg','idjag','jagaccess']){selectFlow(key);showTokenResult(200,{id_token:'synthetic-id-'+key,access_token:'synthetic-access-'+key});assert.equal($('#idTokenCard').hidden,key!=='oidc');assert.equal($('#accessTokenLabel').textContent,key==='idjag'?'ID-JAG token':'Access token');$('#copyAccessToken').onclick();await Promise.resolve();assert.equal(copied,'synthetic-access-'+key);}selectFlow('oidc');$('#copyIdToken').onclick();await Promise.resolve();assert.equal(copied,'synthetic-id-oidc');");
+  await check("clear tokens removes only active response and leaves connection and trace intact",
+    "applyDiscovery(metadata);addTrace('Existing trace',{event:'keep'});const previousTrace=sessionStorage.getItem('oauth-playground-trace');showTokenResult(200,{id_token:'id',access_token:'access'},'oidc');showTokenResult(200,{access_token:'other'},'twoleg');$('#clearTokens').onclick();assert.equal(latestTokenResult,null);assert.equal(tokenResultsByFlow.oidc,undefined);assert.equal($('#tokenResult').hidden,true);for(const id of ['idTokenValue','accessTokenValue','tokenResultError','tokenResultStatus'])assert.equal($('#'+id).textContent,'');assert.equal(connectionValue('tokenEndpoint'),metadata.tokenEndpoint);assert.equal(sessionStorage.getItem('oauth-playground-trace'),previousTrace);selectFlow('twoleg');assert.equal($('#tokenResult').hidden,false);assert.equal($('#accessTokenValue').textContent,'other');selectFlow('oidc');assert.equal($('#tokenResult').hidden,true);");
+  await check("error responses remain visible and token fields stay redacted",
+    "showTokenResult(400,{error:'invalid_grant',access_token:'',subject_token:'synthetic-sensitive'});assert.equal($('#tokenResultError').hidden,false);assert.match($('#tokenResultError').textContent,/invalid_grant/);assert.equal($('#tokenResultError').textContent.includes('synthetic-sensitive'),false);");
+  await check("pending authorization exchange retains PKCE and clears callback on success",
+    "sessionStorage.setItem('oauth-playground-pending',JSON.stringify({...metadata,flow:'threeleg',state:'s',verifier:'synthetic-verifier',redirectUri:location.origin+'/'}));location.search='?code=synthetic-code&state=s';handleCallback();fetch=async(path,options)=>{const payload=JSON.parse(options.body);assert.equal(payload.params.code_verifier,'synthetic-verifier');assert.equal(payload.params.code,'synthetic-code');assert.equal(payload.flow,'threeleg');return {ok:true,status:200,text:async()=>'{}'};};$('#exchange').onclick();await new Promise(resolve=>setTimeout(resolve,0));assert.equal($('#callback').hidden,true);assert.equal(sessionStorage.getItem('oauth-playground-pending'),null);");
+  await check("startup preserves unsaved flows when encrypted profile storage is unavailable",
+    "fetch=async path=>{if(path==='/api/profiles')return {ok:false,json:async()=>({error:'Synthetic unavailable'})};if(path==='/api/secrets-status')return {json:async()=>({ready:false,code:'secrets_not_initialized',error:'Synthetic unavailable'})};throw Error('Unexpected route');};initialize();await new Promise(resolve=>setTimeout(resolve,0));assert.equal(flow,'oidc');assert.equal(connectionValue('redirectUri'),location.origin+'/');assert.match(sessionStorage.getItem('oauth-playground-trace'),/Encrypted profile storage unavailable/);setConnectionValue('connectionMode','manual');setConnectionValue('clientId','test');setConnectionValue('tokenEndpoint',metadata.tokenEndpoint);assert.equal(connectionError(),'');");
+  await check("JWT decoding remains local and distinguishes opaque tokens",
+    "const part=value=>btoa(JSON.stringify(value)).replace(/=/g,'');const token=part({alg:'RS256'})+'.'+part({sub:'sample-user'})+'.signature';assert.equal(decodeJwt(token).payload.sub,'sample-user');assert.match(decodeJwt(token).note,/signature not verified/);assert.match(tokenDisplay('opaque','decoded'),/opaque/);");
   console.log(passed+' frontend regression checks passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

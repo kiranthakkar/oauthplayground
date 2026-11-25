@@ -1,0 +1,20 @@
+"""Explicit public asset allowlist; all other paths must remain inaccessible."""
+PUBLIC_ASSETS = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/index.html": ("index.html", "text/html; charset=utf-8"),
+    "/styles/app.css": ("styles/app.css", "text/css; charset=utf-8"),
+    "/js/main.js": ("js/main.js", "text/javascript; charset=utf-8"),
+    "/js/app.js": ("js/app.js", "text/javascript; charset=utf-8"),
+    "/js/api.js": ("js/api.js", "text/javascript; charset=utf-8"),
+    "/js/state.js": ("js/state.js", "text/javascript; charset=utf-8"),
+    "/js/dom.js": ("js/dom.js", "text/javascript; charset=utf-8"),
+    "/js/session.js": ("js/session.js", "text/javascript; charset=utf-8"),
+    "/js/connections.js": ("js/connections.js", "text/javascript; charset=utf-8"),
+    "/js/security/pkce.js": ("js/security/pkce.js", "text/javascript; charset=utf-8"),
+    "/js/security/redaction.js": ("js/security/redaction.js", "text/javascript; charset=utf-8"),
+    "/js/components/trace.js": ("js/components/trace.js", "text/javascript; charset=utf-8"),
+    "/js/components/tokens.js": ("js/components/tokens.js", "text/javascript; charset=utf-8"),
+    "/js/playground/flows.js": ("js/playground/flows.js", "text/javascript; charset=utf-8"),
+    "/js/playground/requests.js": ("js/playground/requests.js", "text/javascript; charset=utf-8"),
+    "/js/playground/authorization.js": ("js/playground/authorization.js", "text/javascript; charset=utf-8"),
+}

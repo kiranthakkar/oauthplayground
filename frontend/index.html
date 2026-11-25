@@ -1,0 +1,44 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OAuth Playground</title><link rel="stylesheet" href="/styles/app.css"></head><body><main class="shell">
+<header><div class="brand"><div class="mark">O</div><div><div class="eyebrow">Local developer utility</div><h1>OAuth Playground</h1><p>Exercise OIDC and OAuth flows against any authorization server.</p></div></div><div class="notice">One connection, shared across all flows. Saved connection settings are encrypted with OCI KMS. Use test credentials only.</div></header>
+<section class="card connection" id="connection">
+  <h2>Connection</h2><p class="sub">Choose one provider and registered client. Select a different profile when targeting another domain.</p>
+  <div class="profiles">
+    <label>Saved profile<select id="profile"><option value="">New / unsaved connection</option></select></label>
+    <button class="secondary" id="newProfile">New connection</button>
+    <button class="primary" id="saveProfile">Save profile</button>
+    <button class="danger" id="deleteProfile" disabled>Delete</button>
+  </div>
+  <div class="fields">
+    <label>Profile name<input id="profileName" placeholder="Name this connection when saving"></label>
+    <label>Configuration method<select data-connection="connectionMode"><option value="discovery">OpenID configuration URL</option><option value="manual">Manual endpoints (Advanced)</option></select></label>
+  </div>
+  <div id="discoveryControls">
+    <div class="discovery-row"><label>OpenID configuration URL<input data-connection="metadataUrl" type="url" placeholder="https://issuer.example.com/.well-known/openid-configuration"></label><button class="secondary" id="loadMetadata">Load configuration</button></div>
+    <p class="hint" id="discoveryStatus" role="status" aria-live="polite">Paste the full HTTPS metadata URL, then load the provider configuration.</p>
+  </div>
+  <section id="metadataReview" class="review" hidden><h3>Review provider changes</h3><p class="hint">Your current endpoints remain in use until you apply these changes. Save the profile to keep them.</p><div id="metadataChanges"></div><div class="row"><button class="primary" id="applyMetadata">Use updated configuration</button><button class="secondary" id="keepMetadata">Keep current configuration</button></div></section>
+  <div class="fields" id="endpointFields">
+    <label class="full">Issuer<input data-connection="issuer" readonly placeholder="Loaded from provider metadata"></label>
+    <label class="full">Authorization endpoint<input data-connection="authorizationEndpoint" type="url" readonly placeholder="Loaded from provider metadata"></label>
+    <label class="full">Token endpoint<input data-connection="tokenEndpoint" type="url" readonly placeholder="Loaded from provider metadata"></label>
+  </div>
+  <div class="fields">
+    <label>Client ID<input data-connection="clientId" placeholder="Your registered client ID"></label>
+    <label>Client secret<input data-connection="clientSecret" type="password" autocomplete="new-password" placeholder="Optional for public clients"></label>
+    <label>Client authentication<select data-connection="clientAuth"><option value="basic">HTTP Basic</option><option value="body">Request body</option><option value="none">None (public client)</option></select></label>
+    <label>Redirect URI<input data-connection="redirectUri" type="url"></label>
+  </div>
+  <p class="hint" id="flowConnectionHint" aria-live="polite"></p>
+  <p class="hint" id="connectionStatus" role="status" aria-live="polite">Unsaved connection. Flow settings below are not saved in profiles.</p>
+</section>
+<nav aria-label="OAuth flows"><button class="active" data-flow="oidc">OIDC · Authorization Code + PKCE</button><button data-flow="twoleg">2-legged · Client Credentials</button><button data-flow="threeleg">3-legged · Custom OAuth</button><button data-flow="idjag">ID token → ID-JAG token</button><button data-flow="jagaccess">ID-JAG token → Access token</button></nav>
+<section id="callback" class="card callback" hidden><h2>Callback received</h2><p class="sub" id="callbackText"></p><div class="row"><button class="primary" id="exchange">Exchange code for tokens</button><button class="secondary" id="dismiss">Dismiss</button></div></section>
+<div class="grid"><section class="card">
+<div class="flow active" id="oidc"><h2>OpenID Connect sign-in</h2><p class="sub">Authorization Code with PKCE, state and nonce.</p><div class="fields"><label class="full">OIDC scopes<input data-key="oidcScopes" value="openid" placeholder="openid profile email"></label><label>Nonce<input data-key="nonce" placeholder="Generated automatically"></label><label>Prompt<select data-key="prompt"><option value="">Provider default</option><option selected>login</option><option>consent</option><option>select_account</option></select></label></div><div class="row"><button class="primary authorize">Start OIDC sign-in →</button></div></div>
+<div class="flow" id="twoleg"><h2>2-legged OAuth</h2><p class="sub">Machine-to-machine access using the shared connection.</p><div class="fields"><label class="full">Custom scopes<input data-key="customScopes" value="urn:opc:idm:__myscopes__" placeholder="api.read api.write"></label></div><div class="row"><button class="primary token">Request access token →</button></div></div>
+<div class="flow" id="threeleg"><h2>3-legged OAuth</h2><p class="sub">User-delegated Authorization Code flow with custom scopes.</p><div class="fields"><label class="full">Custom scopes<input data-key="customScopes" value="urn:opc:idm:__myscopes__"></label><label class="full">Additional authorization parameters<textarea data-key="extra" placeholder="audience=https://api.example.com&#10;resource=https://api.example.com"></textarea></label></div><div class="row"><button class="primary authorize">Ask for consent →</button></div></div>
+<div class="flow" id="idjag"><h2>ID token to ID-JAG token</h2><p class="sub">Exchange an ID token using the selected connection.</p><div class="fields"><label class="full">ID token<textarea data-key="idToken" placeholder="Paste the encoded ID token"></textarea></label><label>Scope<input data-key="customScopes"></label><label>Resource<input data-key="resource" placeholder="https://api.example.com/"></label></div><div class="row"><button class="primary" id="exchangeIdJag">Exchange for ID-JAG token →</button></div></div>
+<div class="flow" id="jagaccess"><h2>ID-JAG token to Access token</h2><p class="sub">Select the target domain's connection above before exchanging.</p><div class="fields"><label class="full">ID-JAG token<textarea data-key="idJagToken" placeholder="Paste the encoded ID-JAG token"></textarea></label><label class="full">Scope<input data-key="customScopes"></label></div><div class="row"><button class="primary" id="exchangeJagAccess">Exchange for access token →</button></div></div>
+</section>
+<aside class="card"><span class="pill" id="status">Ready</span><h2 style="margin-top:12px">Request trace</h2><p class="sub">Retained in this browser tab's session.</p><ol class="steps" id="steps"></ol><div class="trace-tools"><button class="secondary" id="copyTrace">Copy trace</button><button class="secondary" id="clearTrace">Clear</button><label><input type="checkbox" id="showSecrets"> Show secrets</label></div><div class="trace" id="trace"></div></aside></div></main>
+<script type="module" src="/js/main.js"></script></body></html>

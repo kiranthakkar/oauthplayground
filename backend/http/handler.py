@@ -1,0 +1,129 @@
+"""HTTP boundary: existing routes and explicit public assets only."""
+import json
+from http.server import BaseHTTPRequestHandler
+from urllib.error import URLError
+from urllib.parse import urlsplit
+
+from agentsafe import AgentSafeError
+
+from backend.connections.service import ProfileService
+from backend.connections.storage import ProfileStore
+from backend.http.routes import PUBLIC_ASSETS
+from backend.oauth.discovery import discover_provider
+from backend.oauth.grants import build_token_request
+from backend.settings import FRONTEND
+from backend.shared.errors import SecretStoreNotInitialized
+from backend.shared.transport import send_token_request
+
+
+class PlaygroundHandler(BaseHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        self.profiles = ProfileService(self.make_profile_store())
+        super().__init__(*args, **kwargs)
+
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
+    def send_json(self, status, payload):
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def read_body(self):
+        return json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
+
+    def make_profile_store(self):
+        """Override in isolated tests; real requests use the project-local store."""
+        return ProfileStore()
+
+    def serve_asset(self, head=False):
+        asset = PUBLIC_ASSETS.get(urlsplit(self.path).path)
+        if asset is None:
+            if head:
+                self.send_response(404)
+                self.end_headers()
+                return
+            return self.send_json(404, {"error": "Not found"})
+        relative_path, content_type = asset
+        try:
+            body = (FRONTEND / relative_path).read_bytes()
+        except FileNotFoundError:
+            self.send_response(404)
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if not head:
+            self.wfile.write(body)
+
+    def do_HEAD(self):
+        return self.serve_asset(head=True)
+
+    def do_GET(self):
+        path = urlsplit(self.path).path
+        if path == "/api/secrets-status":
+            try:
+                self.profiles.store.safe()
+                return self.send_json(200, {"ready": True})
+            except SecretStoreNotInitialized as error:
+                return self.send_json(503, {"ready": False, "code": "secrets_not_initialized", "error": str(error)})
+            except AgentSafeError as error:
+                return self.send_json(503, {"ready": False, "code": "secrets_unavailable", "error": str(error)})
+        if path == "/api/profiles":
+            try:
+                return self.send_json(200, self.profiles.public_profiles())
+            except SecretStoreNotInitialized as error:
+                return self.send_json(503, {"code": "secrets_not_initialized", "error": str(error)})
+            except (AgentSafeError, ValueError) as error:
+                return self.send_json(503, {"error": f"Encrypted profile store is unavailable: {error}"})
+        return self.serve_asset()
+
+    def do_POST(self):
+        if self.path == "/api/discovery":
+            try:
+                payload = self.read_body()
+                if not isinstance(payload, dict):
+                    raise ValueError("A JSON object is required.")
+                return self.send_json(200, discover_provider(payload.get("metadataUrl")))
+            except (ValueError, UnicodeDecodeError) as error:
+                return self.send_json(400, {"error": str(error)})
+        if self.path == "/api/profiles":
+            try:
+                return self.send_json(200, self.profiles.save_profile(self.read_body()))
+            except SecretStoreNotInitialized as error:
+                return self.send_json(503, {"code": "secrets_not_initialized", "error": str(error)})
+            except (ValueError, json.JSONDecodeError, AgentSafeError) as error:
+                return self.send_json(400, {"error": str(error)})
+        if self.path not in {
+            "/api/token",
+            "/api/id-token-to-id-jag",
+            "/api/id-jag-to-access-token",
+        }:
+            return self.send_json(404, {"error": "Not found"})
+        try:
+            payload = self.read_body()
+            config = self.profiles.resolve_connection(payload)
+            request = build_token_request(self.path, payload, config)
+            status, result = send_token_request(request)
+            self.send_json(status, result)
+        except SecretStoreNotInitialized as error:
+            self.send_json(503, {"code": "secrets_not_initialized", "error": str(error)})
+        except (ValueError, json.JSONDecodeError, URLError, AgentSafeError) as error:
+            self.send_json(400, {"error": str(error)})
+
+    def do_DELETE(self):
+        if not self.path.startswith("/api/profiles/"):
+            return self.send_json(404, {"error": "Not found"})
+        profile_id = self.path.rsplit("/", 1)[-1]
+        try:
+            self.send_json(200, self.profiles.delete_profile(profile_id))
+        except SecretStoreNotInitialized as error:
+            self.send_json(503, {"code": "secrets_not_initialized", "error": str(error)})
+        except (AgentSafeError, ValueError) as error:
+            self.send_json(400, {"error": str(error)})

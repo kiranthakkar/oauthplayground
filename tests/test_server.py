@@ -9,7 +9,14 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from unittest.mock import patch
 
-import server
+from http.server import ThreadingHTTPServer
+
+from agentsafe import KeyNotFoundError
+from backend.connections.storage import ProfileStore
+from backend.http.handler import PlaygroundHandler
+from backend.http.routes import PUBLIC_ASSETS
+from backend.oauth import discovery
+from backend.shared import transport
 
 METADATA_URL = "https://issuer.example/.well-known/openid-configuration"
 DOCUMENT = {
@@ -58,7 +65,7 @@ class MemoryStore:
 
     def get(self, key):
         if key not in self.entries:
-            raise server.KeyNotFoundError(key)
+            raise KeyNotFoundError(key)
         return self.entries[key]
 
     def set(self, key, value):
@@ -66,11 +73,11 @@ class MemoryStore:
 
     def remove(self, key):
         if key not in self.entries:
-            raise server.KeyNotFoundError(key)
+            raise KeyNotFoundError(key)
         del self.entries[key]
 
 
-class TestHandler(server.PlaygroundHandler):
+class TestProfileStore(ProfileStore):
     records = []
     memory = MemoryStore()
 
@@ -83,6 +90,14 @@ class TestHandler(server.PlaygroundHandler):
     def safe(self):
         return self.memory
 
+
+class TestHandler(PlaygroundHandler):
+    records = TestProfileStore.records
+    memory = TestProfileStore.memory
+
+    def make_profile_store(self):
+        return TestProfileStore()
+
     def log_message(self, *args):
         pass
 
@@ -90,7 +105,7 @@ class TestHandler(server.PlaygroundHandler):
 class ConnectionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.http = server.ThreadingHTTPServer(("127.0.0.1", 0), TestHandler)
+        cls.http = ThreadingHTTPServer(("127.0.0.1", 0), TestHandler)
         cls.worker = threading.Thread(target=cls.http.serve_forever, daemon=True)
         cls.worker.start()
         cls.base = "http://127.0.0.1:" + str(cls.http.server_port)
@@ -124,7 +139,7 @@ class ConnectionTests(unittest.TestCase):
         return self.call("/api/profiles", {**CONNECTION, "id": "test-profile", "name": "Test connection", **changes})
 
     def test_discovery_does_not_need_agent_safe(self):
-        with patch.object(server, "build_opener") as opener, patch.object(TestHandler, "safe", side_effect=AssertionError("Discovery accessed KMS")):
+        with patch.object(discovery, "build_opener") as opener, patch.object(TestProfileStore, "safe", side_effect=AssertionError("Discovery accessed KMS")):
             opener.return_value.open.return_value = ProviderResponse(json.dumps(DOCUMENT).encode())
             status, body = self.call("/api/discovery", {"metadataUrl": METADATA_URL})
         self.assertEqual(status, 200)
@@ -139,7 +154,7 @@ class ConnectionTests(unittest.TestCase):
             "authorization_endpoint": "/oauth2/v1/authorize",
             "token_endpoint": "/oauth2/v1/token",
         }
-        with patch.object(server, "build_opener") as opener:
+        with patch.object(discovery, "build_opener") as opener:
             opener.return_value.open.return_value = ProviderResponse(json.dumps(document).encode())
             status, body = self.call("/api/discovery", {"metadataUrl": METADATA_URL})
         self.assertEqual(status, 200)
@@ -148,7 +163,7 @@ class ConnectionTests(unittest.TestCase):
         self.assertEqual(body["tokenEndpoint"], "https://issuer.example/oauth2/v1/token")
 
     def test_invalid_discovery_urls_never_make_network_requests(self):
-        with patch.object(server, "build_opener") as opener:
+        with patch.object(discovery, "build_opener") as opener:
             for url in ("http://issuer.example/config", "https://user:pass@issuer.example/config", "https://issuer.example/config#fragment", None):
                 with self.subTest(url=url):
                     status, body = self.call("/api/discovery", {"metadataUrl": url})
@@ -167,7 +182,7 @@ class ConnectionTests(unittest.TestCase):
             {**DOCUMENT, "issuer": "https://issuer.example?bad=true"},
             {**DOCUMENT, "issuer": "http://invalid.example"},
         ]
-        with patch.object(server, "build_opener") as opener:
+        with patch.object(discovery, "build_opener") as opener:
             for document in documents:
                 with self.subTest(document=document):
                     opener.return_value.open.return_value = ProviderResponse(json.dumps(document).encode())
@@ -175,7 +190,7 @@ class ConnectionTests(unittest.TestCase):
 
     def test_missing_issuer_identifies_the_document_field(self):
         document = {key: value for key, value in DOCUMENT.items() if key != "issuer"}
-        with patch.object(server, "build_opener") as opener:
+        with patch.object(discovery, "build_opener") as opener:
             opener.return_value.open.return_value = ProviderResponse(json.dumps(document).encode())
             status, body = self.call("/api/discovery", {"metadataUrl": METADATA_URL})
         self.assertEqual(status, 400)
@@ -184,27 +199,27 @@ class ConnectionTests(unittest.TestCase):
         self.assertIn("/.well-known/openid-configuration", body["error"])
 
     def test_non_string_issuer_has_specific_error(self):
-        with patch.object(server, "build_opener") as opener:
+        with patch.object(discovery, "build_opener") as opener:
             opener.return_value.open.return_value = ProviderResponse(json.dumps({**DOCUMENT, "issuer": {}}).encode())
             status, body = self.call("/api/discovery", {"metadataUrl": METADATA_URL})
         self.assertEqual(status, 400)
         self.assertIn("field 'issuer' must be a string", body["error"])
 
     def test_discovery_invalid_json_and_size_limit(self):
-        with patch.object(server, "build_opener") as opener:
+        with patch.object(discovery, "build_opener") as opener:
             for raw in (b"<html>error</html>", b"x" * (1024 * 1024 + 1)):
                 opener.return_value.open.return_value = ProviderResponse(raw)
                 self.assertEqual(self.call("/api/discovery", {"metadataUrl": METADATA_URL})[0], 400)
 
     def test_discovery_network_errors_are_clear(self):
-        with patch.object(server, "build_opener") as opener:
+        with patch.object(discovery, "build_opener") as opener:
             opener.return_value.open.side_effect = URLError("synthetic timeout")
             status, body = self.call("/api/discovery", {"metadataUrl": METADATA_URL})
         self.assertEqual(status, 400)
         self.assertIn("Could not reach", body["error"])
 
     def test_discovery_http_error_body_is_not_forwarded(self):
-        with patch.object(server, "build_opener") as opener:
+        with patch.object(discovery, "build_opener") as opener:
             opener.return_value.open.side_effect = HTTPError(METADATA_URL, 403, "Forbidden", {}, io.BytesIO(b"do-not-forward-this"))
             status, body = self.call("/api/discovery", {"metadataUrl": METADATA_URL})
         self.assertEqual(status, 400)
@@ -212,7 +227,7 @@ class ConnectionTests(unittest.TestCase):
         self.assertNotIn("do-not-forward", json.dumps(body))
 
     def test_discovery_redirect_cannot_downgrade_https(self):
-        handler = server.HTTPSDiscoveryRedirect()
+        handler = discovery.HTTPSDiscoveryRedirect()
         with self.assertRaises(ValueError):
             handler.redirect_request(Request(METADATA_URL), None, 302, "Found", {}, "http://issuer.example/config")
 
@@ -221,7 +236,7 @@ class ConnectionTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertNotIn("clientSecret", saved)
         self.assertTrue(saved["hasClientSecret"])
-        with patch.object(server, "build_opener", side_effect=AssertionError("Profile load fetched metadata")):
+        with patch.object(discovery, "build_opener", side_effect=AssertionError("Profile load fetched metadata")):
             status, profiles = self.call("/api/profiles")
         self.assertEqual(status, 200)
         self.assertEqual(profiles[0]["metadataUrl"], METADATA_URL)
@@ -249,7 +264,7 @@ class ConnectionTests(unittest.TestCase):
     def test_live_fields_and_saved_secret_are_used_for_exchange(self):
         self.save()
         payload = {**CONNECTION, "clientSecret": "", "clientAuth": "basic", "profileId": "test-profile", "params": {"grant_type": "client_credentials"}}
-        with patch.object(server, "urlopen", return_value=ProviderResponse(b'{"access_token":"synthetic-access"}')) as provider:
+        with patch.object(transport, "urlopen", return_value=ProviderResponse(b'{"access_token":"synthetic-access"}')) as provider:
             status, _ = self.call("/api/token", payload)
         self.assertEqual(status, 200)
         request = provider.call_args.args[0]
@@ -259,7 +274,7 @@ class ConnectionTests(unittest.TestCase):
     def test_changed_endpoint_requires_reentering_saved_secret(self):
         self.save()
         payload = {**CONNECTION, "clientSecret": "", "tokenEndpoint": "https://other.example/token", "profileId": "test-profile", "params": {}}
-        with patch.object(server, "urlopen") as provider:
+        with patch.object(transport, "urlopen") as provider:
             status, body = self.call("/api/token", payload)
         self.assertEqual(status, 400)
         self.assertIn("Enter the client secret again", body["error"])
@@ -267,14 +282,14 @@ class ConnectionTests(unittest.TestCase):
 
     def test_unsaved_manual_exchange_uses_visible_endpoint(self):
         payload = {**CONNECTION, "profileId": "", "tokenEndpoint": "https://other.example/token", "params": {"grant_type": "client_credentials"}}
-        with patch.object(server, "urlopen", return_value=ProviderResponse(b'{"access_token":"synthetic-access"}')) as provider, patch.object(TestHandler, "safe", side_effect=AssertionError("Unsaved flow accessed KMS")):
+        with patch.object(transport, "urlopen", return_value=ProviderResponse(b'{"access_token":"synthetic-access"}')) as provider, patch.object(TestProfileStore, "safe", side_effect=AssertionError("Unsaved flow accessed KMS")):
             self.assertEqual(self.call("/api/token", payload)[0], 200)
         self.assertEqual(provider.call_args.args[0].full_url, payload["tokenEndpoint"])
 
     def test_public_client_never_sends_secret(self):
         self.save()
         payload = {**CONNECTION, "clientSecret": "", "clientAuth": "none", "profileId": "test-profile", "params": {"grant_type": "client_credentials"}}
-        with patch.object(server, "urlopen", return_value=ProviderResponse(b'{"access_token":"synthetic-access"}')) as provider:
+        with patch.object(transport, "urlopen", return_value=ProviderResponse(b'{"access_token":"synthetic-access"}')) as provider:
             self.assertEqual(self.call("/api/token", payload)[0], 200)
         request = provider.call_args.args[0]
         self.assertIsNone(request.get_header("Authorization"))
@@ -287,16 +302,56 @@ class ConnectionTests(unittest.TestCase):
             ("/api/id-token-to-id-jag", {"idToken": "synthetic-id", "resource": "https://resource.example", "scope": "read"}, b"subject_token=synthetic-id"),
             ("/api/id-jag-to-access-token", {"idJagToken": "synthetic-jag", "scope": "read"}, b"assertion=synthetic-jag"),
         ]:
-            with self.subTest(route=route), patch.object(server, "urlopen", return_value=ProviderResponse(b'{"access_token":"synthetic-access"}')) as provider:
+            with self.subTest(route=route), patch.object(transport, "urlopen", return_value=ProviderResponse(b'{"access_token":"synthetic-access"}')) as provider:
                 self.assertEqual(self.call(route, {**CONNECTION, **params})[0], 200)
                 self.assertIn(expected, provider.call_args.args[0].data)
                 self.assertEqual(provider.call_args.args[0].full_url, CONNECTION["tokenEndpoint"])
 
     def test_project_files_are_not_served(self):
-        for path in ("/server.py", "/profiles.json", "/appconfig", "/.agentsafe/config", "/requirements.txt", "/README.md", "/.venv-oauthplayground/pyvenv.cfg"):
+        for path in ("/server.py", "/profiles.json", "/appconfig", "/.agentsafe/config", "/requirements.txt", "/README.md", "/.venv-oauthplayground/pyvenv.cfg",
+                     "/backend/connections/storage.py", "/backend/http/routes.py", "/frontend/index.html",
+                     "/tests/test_server.py", "/ARCHITECTURE.md", "/js/not-public.js", "/js/app.js.map",
+                     "/js/../server.py", "/js/%2e%2e/server.py", "/styles/../../appconfig", "/js/",
+                     "/work/mockups/oauth-workspace.html"):
             for method in ("GET", "HEAD"):
                 with self.subTest(path=path, method=method):
                     self.assertEqual(self.call(path, method=method)[0], 404)
+
+    def test_public_assets_have_correct_content_types_and_head_lengths(self):
+        for route, (_, content_type) in PUBLIC_ASSETS.items():
+            with self.subTest(route=route):
+                with urlopen(self.base + route + "?cache=test", timeout=3) as response:
+                    body = response.read()
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(response.headers["Content-Type"], content_type)
+                    self.assertEqual(response.headers["Cache-Control"], "no-store")
+                    self.assertEqual(len(body), int(response.headers["Content-Length"]))
+                with urlopen(Request(self.base + route, method="HEAD"), timeout=3) as response:
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(response.read(), b"")
+                    self.assertEqual(int(response.headers["Content-Length"]), len(body))
+
+    def test_provider_errors_and_non_json_responses_are_preserved(self):
+        cases = [
+            (ProviderResponse(b"opaque provider response"), 200, {"raw": "opaque provider response"}),
+            (HTTPError(CONNECTION["tokenEndpoint"], 401, "Unauthorized", {},
+                       io.BytesIO(b'{"error":"invalid_client"}')), 401, {"error": "invalid_client"}),
+            (HTTPError(CONNECTION["tokenEndpoint"], 502, "Bad Gateway", {},
+                       io.BytesIO(b"upstream unavailable")), 502, {"raw": "upstream unavailable"}),
+        ]
+        for response, expected_status, expected_body in cases:
+            with self.subTest(status=expected_status):
+                effect = {"side_effect": response} if isinstance(response, Exception) else {"return_value": response}
+                with patch.object(transport, "urlopen", **effect):
+                    status, body = self.call("/api/token", {**CONNECTION, "params": {"grant_type": "client_credentials"}})
+                self.assertEqual(status, expected_status)
+                self.assertEqual(body, expected_body)
+
+    def test_profile_delete_removes_index_and_encrypted_configuration(self):
+        self.save()
+        self.assertEqual(self.call("/api/profiles/test-profile", method="DELETE"), (200, {"deleted": "test-profile"}))
+        self.assertEqual(TestHandler.records, [])
+        self.assertEqual(TestHandler.memory.entries, {})
 
     def test_app_shell_is_served(self):
         status, body = self.call("/")

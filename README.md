@@ -16,7 +16,7 @@ OAuth Playground is a loopback-only developer utility for exercising OAuth and O
 
 ## Run locally
 
-Python 3.10+ is required.
+Python 3.11+ is required.
 
 ```sh
 python3 -m venv venv
@@ -25,6 +25,25 @@ venv/bin/python server.py
 ```
 
 Open [http://localhost:5177](http://localhost:5177). For authorization-code flows, register that exact URL as a redirect URI with the test identity provider. The server listens only on `127.0.0.1`; token endpoints must use HTTPS.
+
+## Code organization
+
+The existing UI and behavior are preserved; this phase separates responsibilities without a framework or build step:
+
+| Location | Responsibility |
+| --- | --- |
+| `server.py` | Start the loopback HTTP server; `PORT` still overrides port 5177. |
+| `backend/http/` | Existing API routes, response serialization and explicit public-asset allowlist. |
+| `backend/oauth/` | Provider discovery, grant/exchange request construction and client authentication. |
+| `backend/connections/` | AgentSafe storage, existing profile schema, migration and profile lifecycle. |
+| `backend/shared/` | HTTPS validation, timestamps, errors and provider token transport. |
+| `frontend/index.html`, `frontend/styles/` | Existing page markup and styling. |
+| `frontend/js/` | Native JavaScript modules for startup, connections, flows, callbacks, token results and traces. |
+| `tests/` | Isolated HTTP/storage checks and a frontend harness that loads the real ES modules. |
+
+Start the app with the same command above; do not open the HTML directly from disk. Only individually listed frontend assets are public. Add a new browser module to `backend/http/routes.py` when it needs to be served; backend modules, configuration, tests, docs and mockups remain inaccessible.
+
+The profile file format and encrypted keys are unchanged. Provider adapters, the new workspace UI and new storage models are later phases described in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Configure a connection
 
@@ -112,6 +131,6 @@ store; they do not call OCI KMS or use real credentials:
     .venv-oauthplayground/bin/python -m unittest discover -s tests -v
     node tests/test_frontend.cjs
 
-If your environment is named venv, use venv/bin/python instead. For a real
+If your environment is named venv, use venv/bin/python instead. The frontend runner uses Node's VM-module support (verified on Node 24) and enables the required flag itself. No npm install is needed. For a real
 provider test, run the server using your configured environment and load the
 provider's metadata URL in the shared connection panel.

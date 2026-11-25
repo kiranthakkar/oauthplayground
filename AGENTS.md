@@ -4,9 +4,14 @@
 
 This is a local, loopback-only OAuth test utility. It has no build step:
 
-- `index.html` contains the entire UI, styles, and browser-side behavior.
-- `server.py` serves the UI and relays token requests to HTTPS token endpoints.
+- `server.py` is the startup entry point; `backend/http/` handles HTTP and lists every public asset explicitly.
+- `backend/oauth/` owns discovery, token request construction and client authentication.
+- `backend/connections/` owns the existing encrypted profile schema, storage and profile service.
+- `backend/shared/` owns token transport, URL validation, timestamps and storage errors.
+- `frontend/index.html` is the existing UI shell; `frontend/styles/app.css` preserves its styling.
+- `frontend/js/main.js` starts the app; `app.js` wires controls to connection, flow, authorization, token and trace modules.
 - `requirements.txt` pins `agentconfigsafe[oci]` for encrypted profile storage.
+- `ARCHITECTURE.md` distinguishes this extraction from later UI, provider adapter and data-model work.
 
 Run it with the virtual environment that contains the pinned dependency:
 
@@ -48,14 +53,14 @@ venv/bin/python server.py
 - The saved connection fields—connection mode, metadata URL, issuer, discovery timestamp, authorization endpoint, token endpoint, client ID, client secret, client authentication method, and redirect URI—are an OCI KMS-encrypted JSON blob in `appconfig` under `oauth-profile:<profile-id>`.
 - Never return a client secret from the profiles API. A blank secret in the edit form means retain the saved secret.
 - AgentSafe configuration is project-local at `.agentsafe/config` and requires `profile`, `crypto_endpoint`, and `key_id`. Do not add a `compartment` or application-name requirement; the pinned AgentSafe CLI does not support them.
-- If configured AgentSafe has no `appconfig`, `PlaygroundHandler.safe()` must create a secure empty store before reads. Do not treat an absent store as uninitialized.
+- If configured AgentSafe has no `appconfig`, `ProfileStore.safe()` must create a secure empty store before reads. Do not treat an absent store as uninitialized.
 - Preserve the legacy migration guarantee: encrypt every legacy profile configuration successfully before removing its plaintext fields from `profiles.json`.
 - When AgentSafe itself is unconfigured or unavailable, unsaved one-time flows remain usable; saved-profile endpoints return their clear failure response and must not fall back to plaintext storage.
 
 ## Safety and implementation rules
 
 - Keep the server bound to `127.0.0.1` and require `https://` token endpoints.
-- The HTTP server serves only the app shell (`/`, `/index.html`) and the defined `/api/*` routes. Never let static-file serving fall through to other project files (`server.py`, `profiles.json`, `appconfig`, `.agentsafe/`, `requirements.txt`, `venv/`, docs) — those must 404.
+- The HTTP server serves only the app shell (`/`, `/index.html`), individually named public CSS/JavaScript assets in `backend/http/routes.py`, and the defined `/api/*` routes. Every new public module must be added to that allowlist. Never let static-file serving fall through to other project files (`server.py`, `profiles.json`, `appconfig`, `.agentsafe/`, `requirements.txt`, `venv/`, docs) — those must 404.
 - Use test credentials only. Do not log decrypted values or tokens.
 - Preserve callback state validation and the rule that an authorization error is never exchangeable.
 - Keep response error bodies visible only in the response panel/trace, subject to existing redaction behavior.
@@ -67,16 +72,17 @@ Run the isolated regression checks (synthetic provider responses and an in-memor
     .venv-oauthplayground/bin/python -m unittest discover -s tests -v
     node tests/test_frontend.cjs
 
-Use the configured virtual environment if it has a different name. After UI edits, also validate inline JavaScript syntax:
+Use the configured virtual environment if it has a different name. Frontend tests load the actual ES module graph in isolated Node VMs; they do not concatenate or rewrite browser source. Node is relaunched with its VM-module flag by the test runner (verified on Node 24). After frontend edits, the frontend regression suite checks module parsing/imports. Also check the browser entry point:
 
 ```sh
-node -e "const fs=require('fs'); const html=fs.readFileSync('index.html','utf8'); [...html.matchAll(/<script>([\\s\\S]*?)<\\/script>/g)].forEach((match) => new Function(match[1]));"
+node --input-type=module --check < frontend/js/main.js
 ```
 
 After server edits, run:
 
 ```sh
-venv/bin/python -m py_compile server.py
+.venv-oauthplayground/bin/python -m py_compile server.py
+.venv-oauthplayground/bin/python -m compileall -q backend
 ```
 
 After server edits, also confirm the static-file allowlist holds — each of these must print `404`:
@@ -87,4 +93,4 @@ for f in server.py profiles.json appconfig .agentsafe/config requirements.txt; d
 done
 ```
 
-For AgentSafe bootstrap changes, verify a missing store is created in a disposable directory and has `0600` permissions.
+For AgentSafe bootstrap changes, verify a missing store is created in a disposable directory and has `0600` permissions. `tests/test_storage.py` exercises this with the real AgentSafe file bootstrap and synthetic settings, without KMS access.
