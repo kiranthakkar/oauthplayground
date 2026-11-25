@@ -8,8 +8,8 @@ This is a local, loopback-only OAuth test utility. It has no build step:
 - `backend/oauth/` owns discovery, token request construction and client authentication.
 - `backend/connections/` owns the existing encrypted profile schema, storage and profile service.
 - `backend/shared/` owns token transport, URL validation, timestamps and storage errors.
-- `frontend/index.html` is the existing UI shell; `frontend/styles/app.css` preserves its styling.
-- `frontend/js/main.js` starts the app; `app.js` wires controls to connection, flow, authorization, token and trace modules.
+- `frontend/index.html` is the existing UI shell; `frontend/styles/app.css` styles the three-area workspace.
+- `frontend/js/main.js` starts the app; `app.js` wires controls to workspace, connection, flow, authorization, token and trace modules. `workspace.js` renders workspace navigation; `playground/flows.js` owns flow/workspace selection.
 - `requirements.txt` pins `agentconfigsafe[oci]` for encrypted profile storage.
 - `ARCHITECTURE.md` distinguishes this extraction from later UI, provider adapter and data-model work.
 
@@ -32,6 +32,13 @@ venv/bin/python server.py
 | `jagaccess` | ID-JAG token → Access token (JWT bearer) | Access token only |
 
 ## Browser-state requirements
+
+- Main navigation has Playground, Token Exchanges and Provider Configuration. Provider Configuration is a non-operational placeholder; do not imply provider management exists.
+- Bind flow navigation only through `[data-flow]`, and workspace navigation through `[data-workspace]`. Never bind all `nav button` elements as flows.
+- Keep all five existing flow keys and request semantics. Workspace changes preserve each area's last selected flow, DOM inputs, shared connection and flow-specific results.
+- Authorization callbacks must select the originating flow and its workspace. Provider Configuration hides protocol controls/results/trace without deleting them; late responses remain associated with their originating flow.
+- The shared connection editor may be collapsed. Closing it preserves edits without saving; connection validation errors open it so their message is visible.
+- Token results appear after the request form. The collapsible bottom trace retains existing session/redaction behavior and does not claim to capture the provider hop.
 
 - One shared connection panel supplies provider and client settings to every flow; scopes, nonce, prompt, extra parameters and pasted tokens stay flow-specific.
 - Discovery is the default connection mode; manual endpoint entry remains available as an advanced mode.

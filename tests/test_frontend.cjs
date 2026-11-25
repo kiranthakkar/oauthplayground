@@ -14,7 +14,10 @@ const moduleRoot=path.resolve('frontend/js');
 async function environment(){
   const elements=new Map();
   class Element{
-    constructor(){this.value='';this.checked=false;this.hidden=false;this.textContent='';this.innerHTML='';this.listeners={};this.style={};this.classList={toggle(){}};}
+    constructor(){this.value='';this.checked=false;this.hidden=false;this.textContent='';this.innerHTML='';this.listeners={};this.style={};this.attributes={};const classes=new Set();this.classList={toggle(name,enabled){if(enabled)classes.add(name);else classes.delete(name);},contains(name){return classes.has(name);}};}
+    setAttribute(name,value){this.attributes[name]=value;}
+    getAttribute(name){return this.attributes[name]??null;}
+    focus(){this.focused=true;}
     addEventListener(name,fn){(this.listeners[name]||=[]).push(fn);}
     querySelector(selector){return get(selector);}
     closest(){return this;}
@@ -26,9 +29,15 @@ async function environment(){
   const get=selector=>{if(selector==='#tokenResult'&&!elements.has(selector))return null;if(!elements.has(selector))elements.set(selector,new Element());return elements.get(selector);};
   const keys=['connectionMode','metadataUrl','issuer','authorizationEndpoint','tokenEndpoint','clientId','clientSecret','clientAuth','redirectUri','discoveryLoadedAt'];
   const inputs=keys.map(key=>{const input=get('[data-connection="'+key+'"]');input.dataset={connection:key};return input;});
+  const flowKeys=['oidc','twoleg','threeleg','idjag','jagaccess'];
+  const flowButtons=flowKeys.map(flow=>{const el=get('[data-flow="'+flow+'"]');el.dataset={flow};return el;});
+  const workspaceButtons=['playground','exchanges','configure'].map(workspace=>{const el=get('[data-workspace="'+workspace+'"]');el.dataset={workspace};return el;});
+  const panels=flowKeys.map(id=>{const el=get('#'+id);el.id=id;return el;});
   const memory=new Map();
   const ctx=vm.createContext({
-    document:{querySelector:get,querySelectorAll:selector=>selector==='[data-connection]'?inputs:[],createElement:()=>new Element()},
+    document:{querySelector:get,querySelectorAll:selector=>({
+      '[data-connection]':inputs,'[data-flow]':flowButtons,'[data-workspace]':workspaceButtons,'.flow':panels,
+    }[selector]||[]),createElement:()=>new Element()},
     sessionStorage:{getItem:key=>memory.get(key)||null,setItem:(key,value)=>memory.set(key,value),removeItem:key=>memory.delete(key)},
     location:{origin:'http://localhost:5177',search:'',pathname:'/',assign(){}},
     history:{replaceState(){}},navigator:{clipboard:{writeText:async()=>{}}},
@@ -107,5 +116,19 @@ async function check(name,code){const ctx=await environment();ctx.metadata=metad
     "fetch=async path=>{if(path==='/api/profiles')return {ok:false,json:async()=>({error:'Synthetic unavailable'})};if(path==='/api/secrets-status')return {json:async()=>({ready:false,code:'secrets_not_initialized',error:'Synthetic unavailable'})};throw Error('Unexpected route');};initialize();await new Promise(resolve=>setTimeout(resolve,0));assert.equal(flow,'oidc');assert.equal(connectionValue('redirectUri'),location.origin+'/');assert.match(sessionStorage.getItem('oauth-playground-trace'),/Encrypted profile storage unavailable/);setConnectionValue('connectionMode','manual');setConnectionValue('clientId','test');setConnectionValue('tokenEndpoint',metadata.tokenEndpoint);assert.equal(connectionError(),'');");
   await check("JWT decoding remains local and distinguishes opaque tokens",
     "const part=value=>btoa(JSON.stringify(value)).replace(/=/g,'');const token=part({alg:'RS256'})+'.'+part({sub:'sample-user'})+'.signature';assert.equal(decodeJwt(token).payload.sub,'sample-user');assert.match(decodeJwt(token).note,/signature not verified/);assert.match(tokenDisplay('opaque','decoded'),/opaque/);");
+  await check("workspace navigation preserves each area's selection, inputs and results",
+    "selectFlow('threeleg');$('#threeleg [data-key=\"customScopes\"]').value='keep-scope';showTokenResult(200,{access_token:'grant-result'});selectWorkspace('exchanges');assert.equal(flow,'idjag');selectFlow('jagaccess');$('#jagaccess [data-key=\"idJagToken\"]').value='keep-assertion';showTokenResult(200,{access_token:'exchange-result'});selectWorkspace('playground');assert.equal(flow,'threeleg');assert.equal($('#threeleg [data-key=\"customScopes\"]').value,'keep-scope');assert.equal(latestTokenResult.body.access_token,'grant-result');selectWorkspace('exchanges');assert.equal(flow,'jagaccess');assert.equal($('#jagaccess [data-key=\"idJagToken\"]').value,'keep-assertion');assert.equal(latestTokenResult.body.access_token,'exchange-result');");
+  await check("workspace and flow navigation have separate handlers and selected states",
+    "selectFlow('oidc');setStatus('Previous failure');$('[data-workspace=\"exchanges\"]').onclick();assert.equal($('#status').textContent,'Ready');assert.equal(state.workspace,'exchanges');assert.equal(flow,'idjag');assert.equal($('[data-workspace=\"exchanges\"]').getAttribute('aria-pressed'),'true');assert.equal($('#grantNav').hidden,true);assert.equal($('#exchangeNav').hidden,false);$('[data-flow=\"jagaccess\"]').onclick();assert.equal(flow,'jagaccess');assert.equal($('[data-flow=\"jagaccess\"]').getAttribute('aria-current'),'page');$('[data-workspace=\"playground\"]').onclick();assert.equal(flow,'oidc');assert.equal($('#grantNav').hidden,false);assert.equal($('#exchangeNav').hidden,true);");
+  await check("configuration placeholder hides protocol controls and retains existing results",
+    "let requests=0;fetch=async()=>{requests++;throw Error('Unexpected request');};applyDiscovery(metadata);showTokenResult(200,{access_token:'keep-result'});selectWorkspace('configure');assert.equal($('#protocolWorkspace').hidden,true);assert.equal($('#providerWorkspace').hidden,false);assert.equal($('#tracePanel').hidden,true);assert.equal($('#tokenResult').hidden,true);assert.equal(latestTokenResult,null);assert.equal(tokenResultsByFlow.oidc.body.access_token,'keep-result');$('#backToPlayground').onclick();assert.equal($('#protocolWorkspace').hidden,false);assert.equal($('#providerWorkspace').hidden,true);assert.equal($('#tracePanel').hidden,false);assert.equal(latestTokenResult.body.access_token,'keep-result');assert.equal(connectionValue('tokenEndpoint'),metadata.tokenEndpoint);assert.equal(requests,0);");
+  await check("connection editor opens and closes without clearing edits and opens for validation errors",
+    "setConnectionEditorOpen(false);$('#editConnection').onclick();assert.equal($('#connection').hidden,false);assert.equal($('#editConnection').getAttribute('aria-expanded'),'true');setConnectionValue('clientId','edited-client');$('#closeConnection').onclick();assert.equal($('#connection').hidden,true);assert.equal($('#editConnection').getAttribute('aria-expanded'),'false');assert.equal(connectionValue('clientId'),'edited-client');reportError('Load configuration first');assert.equal($('#connection').hidden,false);assert.equal(connectionValue('clientId'),'edited-client');assert.match($('#connectionStatus').textContent,/Load configuration/);");
+  await check("late token response stays hidden in configuration and is available when returning",
+    "selectFlow('twoleg');let finish;fetch=()=>new Promise(resolve=>finish=resolve);const request=requestToken({flow:'twoleg',clientId:'test'},{grant_type:'client_credentials'});selectWorkspace('configure');finish({ok:true,status:200,text:async()=>'{\"access_token\":\"late-result\"}'});await request;assert.equal(tokenResultsByFlow.twoleg.body.access_token,'late-result');assert.equal($('#tokenResult'),null);assert.equal($('#protocolWorkspace').hidden,true);selectWorkspace('playground');assert.equal(flow,'twoleg');assert.equal($('#tokenResult').hidden,false);assert.equal(latestTokenResult.body.access_token,'late-result');");
+  await check("authorization callback restores the playground from another workspace",
+    "selectWorkspace('exchanges');sessionStorage.setItem('oauth-playground-pending',JSON.stringify({...metadata,flow:'threeleg',state:'saved-state',scopes:'read',redirectUri:location.origin+'/'}));location.search='?code=test-code&state=saved-state';handleCallback();assert.equal(state.workspace,'playground');assert.equal(flow,'threeleg');assert.equal($('#protocolWorkspace').hidden,false);assert.equal($('#exchange').hidden,false);assert.equal($('#threeleg [data-key=\"customScopes\"]').value,'read');");
+  await check("trace summaries update without forcing the drawer open",
+    "$('#traceDrawer').open=false;addTrace('Test event',{value:'test'});assert.equal($('#traceSummary').textContent,'1 event');assert.equal($('#traceDrawer').open,false);$('#traceDrawer').open=true;clearTrace();assert.equal($('#traceSummary').textContent,'No requests yet');assert.equal($('#traceDrawer').open,true);");
   console.log(passed+' frontend regression checks passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

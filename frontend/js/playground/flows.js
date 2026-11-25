@@ -1,5 +1,6 @@
-import {$, $$} from '../dom.js';
+import {$, $$, setStatus} from '../dom.js';
 import {state} from '../state.js';
+import {flowWorkspaces, renderWorkspace} from '../workspace.js';
 import {connectionFields, renderConnectionApplicability} from '../connections.js';
 import {renderTokenResult} from '../components/tokens.js';
 
@@ -15,10 +16,30 @@ export function fields() {
   return {...connectionFields(), flow:state.flow, scopes: value(state.flow === 'oidc' ? 'oidcScopes' : 'customScopes'), nonce: value('nonce'), prompt: value('prompt'), extra: value('extra')};
 }
 export function selectFlow(key) {
+  if (!Object.hasOwn(flowWorkspaces, key)) return;
   state.flow = key;
+  state.workspace = flowWorkspaces[key];
+  state.flowByWorkspace[state.workspace] = key;
+  renderWorkspace();
   renderConnectionApplicability();
-  $$('nav button').forEach(button => button.classList.toggle('active', button.dataset.flow === state.flow));
+  $$('[data-flow]').forEach(button => {
+    const active = button.dataset.flow === state.flow;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-current', active ? 'page' : 'false');
+  });
   $$('.flow').forEach(panel => panel.classList.toggle('active', panel.id === state.flow));
   $('#steps').innerHTML = steps[state.flow].map(([title,description]) => '<li><strong>' + title + '</strong> ' + description + '</li>').join('');
   renderTokenResult();
+}
+
+export function selectWorkspace(workspace) {
+  if (workspace === 'configure') {
+    state.workspace = workspace;
+    renderWorkspace();
+    renderTokenResult();
+    setStatus('Ready');
+  } else if (Object.hasOwn(state.flowByWorkspace, workspace)) {
+    selectFlow(state.flowByWorkspace[workspace]);
+    setStatus('Ready');
+  }
 }

@@ -28,7 +28,7 @@ Open [http://localhost:5177](http://localhost:5177). For authorization-code flow
 
 ## Code organization
 
-The existing UI and behavior are preserved; this phase separates responsibilities without a framework or build step:
+The app uses separate backend and frontend modules without a framework or build step:
 
 | Location | Responsibility |
 | --- | --- |
@@ -43,11 +43,23 @@ The existing UI and behavior are preserved; this phase separates responsibilitie
 
 Start the app with the same command above; do not open the HTML directly from disk. Only individually listed frontend assets are public. Add a new browser module to `backend/http/routes.py` when it needs to be served; backend modules, configuration, tests, docs and mockups remain inaccessible.
 
-The profile file format and encrypted keys are unchanged. Provider adapters, the new workspace UI and new storage models are later phases described in [ARCHITECTURE.md](ARCHITECTURE.md).
+The profile file format and encrypted keys are unchanged. Provider adapters, new storage models and provider-hop tracing remain later phases described in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Workspace navigation
+
+- **Playground** contains OpenID Connect, Client Credentials and custom OAuth Authorization Code flows. They retain their existing request behavior and separate inputs/results.
+- **Token Exchanges** contains ID token to ID-JAG and ID-JAG to access token. Select the connection for the current exchange step; provider support and trust configuration are still required.
+- **Provider Configuration** is a placeholder for future provider administration. OCI IAM Domains and Okta are shown as planned integrations. This screen has no management connection, APIs or write actions.
+
+Each protocol workspace remembers its last selected flow while the page is open. Switching areas preserves the shared connection, unsaved flow inputs and flow-specific results. Authorization callbacks reopen their originating grant flow.
+
+The compact connection bar stays above the request form. **Edit connection** opens the shared editor; **Done** closes it without discarding edits or saving them. **New connection** resets the connection and opens the editor. Use **Save profile** to persist connection settings.
+
+Results appear below the request form. **Clear tokens** removes the active flow's response, without clearing another flow's result or revoking tokens. Expand **Execution trace** at the bottom to inspect the existing browser requests and local relay responses. The trace is still session-only, separately clearable and redacted by default; provider-hop tracing has not been added.
 
 ## Configure a connection
 
-The connection panel above the flow tabs is shared by all five flows. A profile
+Choose **Edit connection** in the connection bar to open settings shared by all five flows. A profile
 represents one authorization server and one registered client.
 
 1. Paste the full HTTPS OpenID configuration URL, for example
@@ -61,8 +73,8 @@ represents one authorization server and one registered client.
 Choose **Manual endpoints (Advanced)** for providers without discovery or for
 custom endpoint testing. Token-only flows do not require an authorization
 endpoint. Authorization endpoint and redirect URI are greyed out and disabled in
-Client Credentials and both ID-JAG exchange tabs; their values remain in the
-connection and saved profile. The authorization-code tabs enable them again.
+Client Credentials and both ID-JAG exchange screens; their values remain in the
+connection and saved profile. The authorization-code screens enable them again.
 Discovery-loaded endpoints stay read-only in every tab.
 Select the target domain's profile for an ID-JAG-to-access-token exchange.
 

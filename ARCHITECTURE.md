@@ -1,13 +1,13 @@
 # OAuth Playground architecture
 
-Status: Architecture direction reviewed; module extraction verified locally
+Status: Module extraction and core workspace UI implemented locally
 Date: 25 November 2026
 
 ## Purpose and scope
 
 OAuth Playground will remain a local application for configuring identity providers, exercising OAuth and OpenID Connect flows, and inspecting requests and responses. It will use one modular Python backend and a browser frontend. Standard protocol operations will work independently of provider administration integrations.
 
-This document records the agreed direction and the target architecture. The behavior-preserving module extraction has been implemented and verified locally. Provider integrations, storage model migrations, grouped execution tracing and the new UI remain later phases. Proposed contracts and open decisions below describe those later phases rather than existing features.
+This document records the agreed direction and the target architecture. The behavior-preserving module extraction and core three-area workspace UI have been implemented and verified locally. Provider integrations, storage model migrations and grouped execution tracing remain later phases. Proposed contracts and open decisions below describe those later phases rather than existing features.
 
 ### Agreed direction
 
@@ -40,13 +40,13 @@ The interactive UI concept in `work/mockups/oauth-workspace.html` is a design re
 
 Playground and Token Exchanges share a compact connection selector and connection editor. Full endpoint and credential forms should not permanently dominate the workspace. Relevant fields depend on the selected operation; inactive fields retain their values. Discovery endpoints remain read-only unless manual mode is selected.
 
-The proposed Authorization Code screen combines the existing OAuth and OIDC experiences through an explicit protocol mode. Flow names, tab routing and this consolidation change only after module extraction, with compatibility tests for pending callbacks.
+The current workspace retains separate OpenID Connect and custom OAuth Authorization Code screens to preserve all five existing flows. Combining them through an explicit protocol mode is deferred. Pending callbacks restore the original flow and its Playground workspace.
 
 Provider environments and OAuth clients are managed through the shared connection editor and the environment context in Provider Configuration. A separate top-level Connections area can be reconsidered if these controls become crowded; it is not part of the initial three-area shell.
 
 Provider Configuration exposes capabilities the selected adapter implements. Similar tasks may share forms; genuinely different provider concepts retain provider-specific labels and fields. “Test in Playground” populates generic connection settings and never makes protocol execution depend on that adapter.
 
-Request results sit below the request form. A collapsible execution trace provides detail without a permanently competing side panel. Show working features; planned or unsupported operations must not appear runnable.
+Request results sit below the request form. The existing browser/relay trace is presented in a collapsible bottom panel; actual provider-hop tracing is still pending. Show working features; planned or unsupported operations must not appear runnable.
 
 ## Module boundaries
 
@@ -221,12 +221,12 @@ Add meaningful coverage for provider contract compatibility, duplicate IDs, unsu
 
 ### Phases and review gates
 
-Phases 1 and 2 are complete locally. Verification for extraction passed 29 backend/storage tests and 22 frontend checks, Python compilation, exact shell/CSS comparison against the previous checkpoint, HTTP asset restrictions and browser checks using synthetic provider responses. Later phases have not started.
+Phases 1 and 2 are complete locally. Verification for extraction passed 29 backend/storage tests and 22 frontend checks, Python compilation, exact shell/CSS comparison against the previous checkpoint, HTTP asset restrictions and browser checks using synthetic provider responses. The core workspace UI was subsequently implemented before the new data-model phase, preserving the existing profile/API format. It passed 29 backend/storage tests and 29 frontend checks, desktop/narrow-screen browser checks using synthetic responses, JavaScript/Python checks and live asset restrictions. Provider Configuration is a placeholder; provider writes and grouped tracing have not started.
 
 1. **Architecture review:** resolve the first implementation choices below. No application changes in this phase.
 2. **Behavior-preserving extraction:** split modules/assets, preserve startup, routes, profile format and UI behavior; update asset allowlists and test harnesses. Create a local checkpoint after verification.
-3. **Shared models and contracts:** introduce IDs, versioned connection records, provider registry, declarative forms, common errors and a fake adapter. Review and test migration separately from extraction.
-4. **Approved workspace UI:** implement the three-area layout, compact connection editor and explicit source/target selection. Keep unimplemented features unavailable.
+3. **Core workspace UI:** implement the three-area layout, compact connection editor and collapsible trace using existing flow and storage behavior. This is implemented; provider administration remains unavailable and connections are selected for each exchange step using existing profiles.
+4. **Shared models and contracts:** introduce IDs, versioned connection records, explicit source/target references, provider registry, declarative forms, common errors and a fake adapter. Review and test migration separately from extraction.
 5. **Execution and tracing:** introduce correlated executions and actual provider-hop tracing with redaction and bounded retention. Review the local API envelope change explicitly.
 6. **First provider journey:** implement list/read and then reviewed creation/editing of an OAuth application for the selected provider; support Test in Playground.
 7. **Second provider:** implement the same journey with another adapter to prove extension boundaries. Expand trust/policy management and additional protocols incrementally.

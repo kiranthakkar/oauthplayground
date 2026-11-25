@@ -12,6 +12,21 @@ export function setConnectionValue(key, value) { const input = $('[data-connecti
 export function connectionFields() {
   return {...Object.fromEntries(connectionKeys.map(key => [key, connectionValue(key)])), discoveryLoadedAt, profileId: activeProfile};
 }
+export function setConnectionEditorOpen(open) {
+  $('#connection').hidden = !open;
+  $('#editConnection').setAttribute('aria-expanded', String(open));
+}
+
+export function renderConnectionSummary() {
+  const clientId = connectionValue('clientId');
+  let provider = '';
+  try { provider = new URL(connectionValue('tokenEndpoint')).host; } catch {}
+  $('#connectionSummary').textContent = !clientId && !provider
+    ? 'Choose a saved connection or edit connection settings to get started.'
+    : (provider || 'Provider not set') + ' · ' + (clientId || 'Client ID not set') + ' · ' +
+      (connectionValue('connectionMode') === 'manual' ? 'Manual endpoints' : 'Discovery');
+}
+
 export function connectionError(needsAuthorization = false) {
   if (connectionValue('connectionMode') === 'discovery' && (!loadedMetadataUrl || loadedMetadataUrl !== connectionValue('metadataUrl')))
     return 'Load the current OpenID configuration URL before saving or running a flow.';
@@ -22,6 +37,7 @@ export function connectionError(needsAuthorization = false) {
   return '';
 }
 export function reportError(message) {
+  setConnectionEditorOpen(true);
   $('#connectionStatus').textContent = message;
   setStatus('Check connection');
   addTrace('Connection error', {error: message});
@@ -46,6 +62,7 @@ export function renderConnectionMode() {
   $('[data-connection="issuer"]').closest('label').hidden = manual;
   $('#loadMetadata').textContent = loadedMetadataUrl ? 'Refresh provider configuration' : 'Load configuration';
   renderConnectionApplicability();
+  renderConnectionSummary();
 }
 export function invalidateDiscovery() {
   discoveryRequest++;
@@ -167,6 +184,11 @@ export function restorePendingConnection(pending) {
 }
 
 export function bindConnections() {
+  $('#editConnection').onclick = () => setConnectionEditorOpen($('#connection').hidden);
+  $('#closeConnection').onclick = () => {
+    setConnectionEditorOpen(false);
+    $('#editConnection').focus();
+  };
   $('#loadMetadata').onclick = loadMetadata;
   $('#applyMetadata').onclick = () => { if (metadataCandidate) applyDiscovery(metadataCandidate); };
   $('#keepMetadata').onclick = () => {
@@ -189,12 +211,13 @@ export function bindConnections() {
       discoveryLoadedAt = '';
     }
     $('#connectionStatus').textContent = 'Connection edited. Requests use these values; save to update the profile.';
+    renderConnectionSummary();
   }));
   $('#profile').onchange = event => {
     const profile = profiles.find(item => item.id === event.target.value);
     if (profile) applyProfile(profile); else resetConnection();
   };
-  $('#newProfile').onclick = () => { resetConnection(); addTrace('New connection',{}); };
+  $('#newProfile').onclick = () => { resetConnection(); setConnectionEditorOpen(true); addTrace('New connection',{}); };
   $('#saveProfile').onclick = async () => {
     const error = connectionError();
     if (error) return reportError(error);

@@ -17,14 +17,24 @@ export function tokenResultPanel() {
   if (panel) return panel;
   panel = document.createElement('section');
   panel.id = 'tokenResult';
-  panel.className = 'card';
-  panel.style.marginTop = '18px';
-  panel.innerHTML = `<div class="row" style="margin-top:0;justify-content:space-between"><h2 style="margin:0">Token exchange response</h2><button class="secondary" id="clearTokens" title="Clear this flow’s displayed response. Does not revoke tokens or clear the request trace.">Clear tokens</button></div><p class="sub" id="tokenResultStatus"></p>
-    <div class="fields" style="margin-top:16px">
-      <section class="card" id="idTokenCard" style="padding:14px"><div class="row" style="margin-top:0;justify-content:space-between"><h3 style="margin:0">ID token</h3><button class="secondary" id="copyIdToken">Copy encoded token</button></div><label class="hint"><input type="checkbox" id="decodeIdToken"> Show decoded token</label><pre id="idTokenValue" style="max-height:260px;overflow:auto;background:#07111e;padding:12px;border-radius:8px;white-space:pre-wrap;word-break:break-word"></pre></section>
-      <section class="card" style="padding:14px"><div class="row" style="margin-top:0;justify-content:space-between"><h3 id="accessTokenLabel" style="margin:0">Access token</h3><button class="secondary" id="copyAccessToken">Copy encoded token</button></div><label class="hint"><input type="checkbox" id="decodeAccessToken"> Show decoded token</label><pre id="accessTokenValue" style="max-height:260px;overflow:auto;background:#07111e;padding:12px;border-radius:8px;white-space:pre-wrap;word-break:break-word"></pre></section>
-    </div><pre id="tokenResultError" hidden style="margin-top:14px;max-height:180px;overflow:auto;background:#07111e;padding:12px;border-radius:8px;white-space:pre-wrap;word-break:break-word"></pre>`;
-  document.querySelector('#callback').after(panel);
+  panel.className = 'token-result';
+  panel.setAttribute('aria-label', 'Token exchange response');
+  panel.innerHTML = `<div class="section-heading"><h2>Token exchange response</h2><button type="button" class="secondary" id="clearTokens" title="Clear this flow’s displayed response. Does not revoke tokens or clear the request trace.">Clear tokens</button></div>
+    <p class="sub" id="tokenResultStatus"></p>
+    <div class="fields token-cards">
+      <section class="token-card" id="idTokenCard">
+        <div class="section-heading"><h3>ID token</h3><button type="button" class="secondary" id="copyIdToken">Copy encoded token</button></div>
+        <label class="check-label"><input type="checkbox" id="decodeIdToken"> Show decoded token</label>
+        <pre class="token-value" id="idTokenValue"></pre>
+      </section>
+      <section class="token-card">
+        <div class="section-heading"><h3 id="accessTokenLabel">Access token</h3><button type="button" class="secondary" id="copyAccessToken">Copy encoded token</button></div>
+        <label class="check-label"><input type="checkbox" id="decodeAccessToken"> Show decoded token</label>
+        <pre class="token-value" id="accessTokenValue"></pre>
+      </section>
+    </div>
+    <pre class="token-value" id="tokenResultError" hidden></pre>`;
+  document.querySelector('#flowForms').after(panel);
   panel.querySelector('#decodeIdToken').onchange = event => { tokenView.idToken = event.target.checked ? 'decoded' : 'encoded'; renderTokenResult(); };
   panel.querySelector('#decodeAccessToken').onchange = event => { tokenView.accessToken = event.target.checked ? 'decoded' : 'encoded'; renderTokenResult(); };
   panel.querySelector('#copyIdToken').onclick = () => copyEncodedToken('id_token');
@@ -60,7 +70,7 @@ export function copyEncodedToken(key) {
   navigator.clipboard.writeText(token).then(() => setStatus(`${key === 'id_token' ? 'ID' : 'Access'} token copied`));
 }
 export function renderTokenResult() {
-  latestTokenResult = tokenResultsByFlow[state.flow] || null;
+  latestTokenResult = state.workspace === 'configure' ? null : tokenResultsByFlow[state.flow] || null;
   const existingPanel = document.querySelector('#tokenResult');
   if (!latestTokenResult) {
     if (existingPanel) existingPanel.hidden = true;

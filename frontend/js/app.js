@@ -2,7 +2,7 @@
 import {$, $$, setStatus} from './dom.js';
 import {state} from './state.js';
 import {bindConnections, resetConnection, loadProfiles, connectionError, reportError} from './connections.js';
-import {fields, value, selectFlow} from './playground/flows.js';
+import {fields, value, selectFlow, selectWorkspace} from './playground/flows.js';
 import {startAuthorization, handleCallback} from './playground/authorization.js';
 import {requestToken} from './playground/requests.js';
 import {renderTokenResult} from './components/tokens.js';
@@ -10,7 +10,9 @@ import {addTrace, renderTrace, copyTrace, clearTrace} from './components/trace.j
 
 export function bindControls() {
   bindConnections();
-  $$('nav button').forEach(button => button.onclick = () => {
+  $$('[data-workspace]').forEach(button => button.onclick = () => selectWorkspace(button.dataset.workspace));
+  $('#backToPlayground').onclick = () => selectWorkspace('playground');
+  $$('[data-flow]').forEach(button => button.onclick = () => {
     selectFlow(button.dataset.flow);
     setStatus('Ready');
     addTrace('Flow selected',{flow:state.flow});

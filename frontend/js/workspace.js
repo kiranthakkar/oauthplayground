@@ -1,0 +1,34 @@
+// Workspace rendering is independent of request execution and provider adapters.
+import {$, $$} from './dom.js';
+import {state} from './state.js';
+
+export const flowWorkspaces = {
+  oidc: 'playground',
+  twoleg: 'playground',
+  threeleg: 'playground',
+  idjag: 'exchanges',
+  jagaccess: 'exchanges',
+};
+
+const workspaceLabels = {
+  playground: ['Grant flows', 'Standard protocol flows. Your choice of identity provider.'],
+  exchanges: ['Token exchanges', 'Select the connection for the current step. Providers must support the requested exchange.'],
+  configure: ['Provider administration', 'Coming later. Provider management will be separate from protocol testing.'],
+};
+
+export function renderWorkspace() {
+  const workspace = state.workspace;
+  $$('[data-workspace]').forEach(button => {
+    const active = button.dataset.workspace === workspace;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
+  $('#grantNav').hidden = workspace !== 'playground';
+  $('#exchangeNav').hidden = workspace !== 'exchanges';
+  $('#configurationNav').hidden = workspace !== 'configure';
+  $('#protocolWorkspace').hidden = workspace === 'configure';
+  $('#providerWorkspace').hidden = workspace !== 'configure';
+  $('#tracePanel').hidden = workspace === 'configure';
+  $('#sidebarHeading').textContent = workspaceLabels[workspace][0];
+  $('#sidebarNote').textContent = workspaceLabels[workspace][1];
+}

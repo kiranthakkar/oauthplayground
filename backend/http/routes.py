@@ -6,6 +6,7 @@ PUBLIC_ASSETS = {
     "/js/main.js": ("js/main.js", "text/javascript; charset=utf-8"),
     "/js/app.js": ("js/app.js", "text/javascript; charset=utf-8"),
     "/js/api.js": ("js/api.js", "text/javascript; charset=utf-8"),
+    "/js/workspace.js": ("js/workspace.js", "text/javascript; charset=utf-8"),
     "/js/state.js": ("js/state.js", "text/javascript; charset=utf-8"),
     "/js/dom.js": ("js/dom.js", "text/javascript; charset=utf-8"),
     "/js/session.js": ("js/session.js", "text/javascript; charset=utf-8"),
