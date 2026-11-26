@@ -204,3 +204,9 @@ input[type="checkbox"] { display: inline-block; width: 16px; height: 16px; margi
 .api-test-body > label, .api-test-body > section { margin-top: 16px; }
 .api-test-body .hint { margin-top: 10px; overflow-wrap: anywhere; }
 .api-response-headers { margin-top: 12px; }
+
+.device-instructions { margin-top: 16px; }
+.device-instructions p { margin-top: 10px; overflow-wrap: anywhere; }
+.device-instructions a { color: var(--accent); overflow-wrap: anywhere; }
+.device-user-code { font-size: 24px; letter-spacing: .1em; white-space: pre-wrap; overflow-wrap: anywhere; }
+.device-instructions .section-heading { margin: 16px 0; }

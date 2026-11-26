@@ -87,6 +87,8 @@ class TokenTrace:
             self.provider["durationMs"] = round((perf_counter() - self._started) * 1000, 2)
 
     def finish(self, status, body):
+        if isinstance(body, dict):
+            self.protect(body.get("device_code"), body.get("user_code"))
         self._stop()
         self.provider["outcome"] = "success" if 200 <= status < 300 else "http_error"
         self.provider["response"]["body"] = self.clean(body)

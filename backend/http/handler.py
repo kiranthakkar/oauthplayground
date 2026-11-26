@@ -10,6 +10,7 @@ from backend.connections.storage import ProfileStore
 from backend.http.routes import PUBLIC_ASSETS
 from backend.oauth.discovery import discover_provider
 from backend.oauth.grants import build_token_request
+from backend.oauth.device import build_device_authorization_request
 from backend.resources.service import test_api
 from backend.settings import FRONTEND
 from backend.shared.errors import SecretStoreNotInitialized
@@ -105,6 +106,7 @@ class PlaygroundHandler(BaseHTTPRequestHandler):
                 return self.send_json(400, {"error": str(error)})
         if self.path not in {
             "/api/token",
+            "/api/device-authorization",
             "/api/id-token-to-id-jag",
             "/api/id-jag-to-access-token",
         }:
@@ -114,10 +116,10 @@ class PlaygroundHandler(BaseHTTPRequestHandler):
             payload = self.read_body()
             if not isinstance(payload, dict):
                 raise ValueError("A JSON object is required.")
-            config = self.profiles.resolve_connection(payload)
+            config = self.profiles.resolve_connection(payload, device=self.path == "/api/device-authorization")
             if trace:
                 trace.protect(config.get("clientSecret"))
-            request = build_token_request(self.path, payload, config)
+            request = build_device_authorization_request(payload, config) if self.path == "/api/device-authorization" else build_token_request(self.path, payload, config)
             status, result = send_token_request(request, trace, config.get("clientAuth", "basic"))
             self.send_token_result(status, result, trace)
         except SecretStoreNotInitialized as error:

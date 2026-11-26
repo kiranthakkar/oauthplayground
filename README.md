@@ -5,6 +5,7 @@ OAuth Playground is a loopback-only developer utility for exercising OAuth and O
 ## Features
 
 - One Authorization Code screen with OAuth 2.0/OpenID Connect and PKCE on/off options, state validation, and an OIDC nonce.
+- RFC 8628 Device Authorization with verification instructions, timed polling, stop/restart and grouped traces.
 - OAuth 2.0 Client Credentials (2-legged).
 - RFC 8693 ID token → ID-JAG token exchange.
 - JWT-bearer ID-JAG token → Access token exchange.
@@ -50,7 +51,7 @@ The profile file format and encrypted keys are unchanged. Provider adapters and 
 
 ## Workspace navigation
 
-- **Playground** contains Authorization Code and Client Credentials. Authorization Code has OAuth/OIDC and PKCE controls; each grant keeps its own inputs/results.
+- **Playground** contains Authorization Code, Device Authorization and Client Credentials. Authorization Code has OAuth/OIDC and PKCE controls; each grant keeps its own inputs/results.
 - **Token Exchanges** contains ID token to ID-JAG and ID-JAG to access token. Select the connection for the current exchange step; provider support and trust configuration are still required.
 - **Provider Configuration** is a placeholder for future provider administration. OCI IAM Domains and Okta are shown as planned integrations. This screen has no management connection, APIs or write actions.
 
@@ -62,7 +63,7 @@ Results appear below the request form. **Clear tokens** removes the active flow'
 
 ## Configure a connection
 
-Choose **Edit connection** in the connection bar to open settings shared by all four operations. A profile
+Choose **Edit connection** in the connection bar to open settings shared by all five operations. A profile
 represents one authorization server and one registered client.
 
 1. Paste the full HTTPS OpenID configuration URL, for example
@@ -106,6 +107,7 @@ Root-relative endpoint paths are resolved against the fetched document URL.
 | Tab | Flow | Response shown |
 | --- | --- | --- |
 | Authorization Code — OIDC | PKCE on (S256) or off | ID token and Access token |
+| Device Authorization | RFC 8628 | Access token, ID token when returned, optional refresh token |
 | 2-legged | Client Credentials | Access token |
 | Authorization Code — OAuth | PKCE on (S256) or off | Access token |
 | ID token → ID-JAG token | RFC 8693 token exchange | ID-JAG token |
@@ -113,9 +115,21 @@ Root-relative endpoint paths are resolved against the fetched document URL.
 
 Authorization Code defaults to **OpenID Connect** with **PKCE on (S256)**. Choose OAuth for API authorization without requesting an ID token. OIDC adds the `openid` scope and shows nonce/prompt settings. Custom scopes and additional authorization parameters are available in the same form.
 
-PKCE and client authentication are separate: choose Basic, request body, or public client in **Edit connection**, according to your client registration. PKCE off sends neither a challenge nor a verifier; your provider may reject that combination. Protocol and PKCE choices stay with the pending authorization and its result even if controls change during a request. They are not saved in connection profiles. Device Authorization is a future addition.
+PKCE and client authentication are separate: choose Basic, request body, or public client in **Edit connection**, according to your client registration. PKCE off sends neither a challenge nor a verifier; your provider may reject that combination. Protocol and PKCE choices stay with the pending authorization and its result even if controls change during a request. They are not saved in connection profiles. Device Authorization is available as a separate grant flow.
 
 The ID-JAG token exchange receives its result in the OAuth `access_token` field, but the UI correctly labels that result **ID-JAG token**. Each tab retains its own latest exchange result; tokens are never displayed in another tab's response panel.
+
+## Device Authorization
+
+Select **Device Authorization** and configure the shared provider/client. Discovery loads `device_authorization_endpoint` when advertised; refresh an older saved snapshot explicitly to discover it and review changes. If it is absent, switch to **Manual endpoints** and enter the provider's documented HTTPS device authorization endpoint. Missing device metadata does not block other flows. Enable the device grant on the provider's client registration.
+
+Enter scopes and select **Request device code**. Visit the displayed verification URL on another device/browser and enter the user code, or use **Open verification page** when the provider supplies a complete link. Confirm the code on the provider page matches. The playground does not automatically open links or approve consent. The device code itself is not displayed.
+
+Polling starts after the provider's interval (5 seconds when omitted). Pending responses continue polling; `slow_down` adds 5 seconds to subsequent intervals; connection failures double the interval. Denial, expiry and other errors stop polling. **Stop polling** cancels local polling; it does not revoke the provider's pending code. Restart explicitly with a new device code.
+
+The initiating connection/scopes stay fixed even if you switch profiles or workspaces. Sessions/codes are in page memory only; reloading stops polling. Success publishes tokens only to the device flow and enables refresh/API testing when the returned token types permit them. An ID-token card appears only if returned.
+
+Device requests and token polls share one trace group with actual IdP observations. Device/user codes and complete verification links stay redacted in persisted history; the existing bounded retention policy applies to long polling sessions. Client authentication follows the shared connection setting independently of this grant; no redirect URI or PKCE verifier is sent.
 
 ## Refreshing access tokens
 

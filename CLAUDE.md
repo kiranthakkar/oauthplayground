@@ -26,6 +26,7 @@ venv/bin/python server.py
 | Flow key | UI flow | Expected response cards |
 | --- | --- | --- |
 | `authcode` | Authorization Code: OAuth/OIDC, PKCE on/off | OIDC: ID token and Access token; OAuth: Access token only |
+| `device` | Device Authorization (RFC 8628) | Access token; ID token when returned; optional refresh-token card |
 | `twoleg` | Client Credentials | Access token only |
 | `idjag` | ID token → ID-JAG token (RFC 8693) | ID-JAG token only; it is returned in `access_token` |
 | `jagaccess` | ID-JAG token → Access token (JWT bearer) | Access token only |
@@ -34,7 +35,10 @@ venv/bin/python server.py
 
 - Main navigation has Playground, Token Exchanges and Provider Configuration. Provider Configuration is a non-operational placeholder; do not imply provider management exists.
 - Bind flow navigation only through `[data-flow]`, and workspace navigation through `[data-workspace]`. Never bind all `nav button` elements as flows.
-- Keep the four live flow keys. Authorization Code defaults to OIDC with S256 PKCE; protocol and PKCE are independent from client authentication. Accept legacy `oidc`/`threeleg` pending callbacks by restoring them into `authcode`. Workspace changes preserve each area's last selected flow, DOM inputs, shared connection and flow-specific results.
+- Keep the five live flow keys. Authorization Code defaults to OIDC with S256 PKCE; protocol and PKCE are independent from client authentication. Accept legacy `oidc`/`threeleg` pending callbacks by restoring them into `authcode`. Workspace changes preserve each area's last selected flow, DOM inputs, shared connection and flow-specific results.
+- Device Authorization uses an optional shared deviceAuthorizationEndpoint from discovery or manual entry, saved only in the encrypted connection blob. It needs no authorization endpoint, redirect URI or PKCE. Endpoint changes from discovery require review; an edited device endpoint must never receive a saved secret without explicit reentry.
+- Device sessions snapshot the initiating connection and scopes in page memory. Keep request-code and poll exchanges in one trace group. Wait the supplied interval (default 5 seconds), add 5 seconds permanently on slow_down, and back off on connection failures. Stop on denial, expiry, other OAuth errors or user cancellation. Prevent overlap and ignore late responses from stopped/replaced sessions.
+- Device/user codes never enter profiles or persisted trace history unredacted. Display the user code, not the device code; validate verification links as HTTPS before presenting them. Tab/profile changes preserve the session without retargeting it; page reload stops it.
 - Authorization callbacks must select the originating flow and its workspace. Provider Configuration hides protocol controls/results/trace without deleting them; late responses remain associated with their originating flow.
 - The shared connection editor may be collapsed. Closing it preserves edits without saving; connection validation errors open it so their message is visible.
 - Token results appear after the request form. The collapsible bottom trace groups each exchange's browser and actual IdP hops. Derive the IdP observation in Python from the request actually dispatched; never reconstruct it in JavaScript.
@@ -53,7 +57,7 @@ venv/bin/python server.py
 - Token responses are scoped to a flow key in `tokenResultsByFlow`; never reuse a token from another tab.
 - Switching tabs must immediately re-render the response panel for the selected flow. Hide it when that flow has no result.
 - An exchange records the flow that initiated it before the network request, so changing tabs during an in-flight request cannot misfile its response.
-- The latest Authorization Code result's protocol snapshot controls its cards: OIDC keeps both; OAuth hides the ID-token card. Changing controls must not relabel an earlier result. Every other flow hides the ID-token card. The `idjag` flow relabels the `access_token` card to **ID-JAG token**.
+- The latest Authorization Code result's protocol snapshot controls its cards: OIDC keeps both; OAuth hides the ID-token card. Changing controls must not relabel an earlier result. Device Authorization shows an ID-token card only when the current response contains one. Every other flow hides the ID-token card. The `idjag` flow relabels the `access_token` card to **ID-JAG token**.
 - A returned refresh token adds a masked card and manual refresh action. Bind refresh to the issuing connection snapshot, never current editor values. Keep refresh tokens/credentials in page memory only, outside profiles and browser persistence.
 - Refresh uses the standard refresh_token grant with the original client authentication and no authorization code or PKCE verifier. Rotate on replacement; retain the old refresh token when omitted. Do not carry an absent ID token forward as newly issued.
 - Refresh failures preserve prior tokens; invalid_grant or a malformed successful response requires new authorization. Suppress concurrent refresh clicks; clear/new results must not be overwritten by a late refresh. Append refresh attempts to the originating trace group.
@@ -68,7 +72,7 @@ venv/bin/python server.py
 ## Profile-storage requirements
 
 - `profiles.json` stores metadata only: profile ID, display name, and update timestamp.
-- The saved connection fields—connection mode, metadata URL, issuer, discovery timestamp, authorization endpoint, token endpoint, client ID, client secret, client authentication method, and redirect URI—are an OCI KMS-encrypted JSON blob in `appconfig` under `oauth-profile:<profile-id>`.
+- The saved connection fields—connection mode, metadata URL, issuer, discovery timestamp, authorization endpoint, device authorization endpoint, token endpoint, client ID, client secret, client authentication method, and redirect URI—are an OCI KMS-encrypted JSON blob in `appconfig` under `oauth-profile:<profile-id>`.
 - Never return a client secret from the profiles API. A blank secret in the edit form means retain the saved secret.
 - AgentSafe configuration is project-local at `.agentsafe/config` and requires `profile`, `crypto_endpoint`, and `key_id`. Do not add a `compartment` or application-name requirement; the pinned AgentSafe CLI does not support them.
 - If configured AgentSafe has no `appconfig`, `ProfileStore.safe()` must create a secure empty store before reads. Do not treat an absent store as uninitialized.

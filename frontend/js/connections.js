@@ -3,7 +3,7 @@ import {state} from './state.js';
 import {postJson} from './api.js';
 import {addTrace} from './components/trace.js';
 
-export const connectionKeys = ['connectionMode', 'metadataUrl', 'issuer', 'authorizationEndpoint', 'tokenEndpoint', 'clientId', 'clientSecret', 'clientAuth', 'redirectUri', 'discoveryLoadedAt'];
+export const connectionKeys = ['connectionMode', 'metadataUrl', 'issuer', 'authorizationEndpoint', 'tokenEndpoint', 'deviceAuthorizationEndpoint', 'clientId', 'clientSecret', 'clientAuth', 'redirectUri', 'discoveryLoadedAt'];
 export let profiles = [], activeProfile = '', loadedMetadataUrl = '', metadataCandidate = null;
 let discoveryRequest = 0, discoveryLoadedAt = '';
 let onConnectionChange = () => {};
@@ -52,15 +52,20 @@ export function renderConnectionApplicability() {
     input.closest('label').classList.toggle('inactive-field', !needsBrowserRedirect);
     input.title = needsBrowserRedirect ? '' : 'Not used by this flow. The value is retained in the connection.';
   }
+  const deviceInput = $('[data-connection="deviceAuthorizationEndpoint"]');
+  deviceInput.disabled = state.flow !== 'device';
+  deviceInput.closest('label').classList.toggle('inactive-field', state.flow !== 'device');
+  deviceInput.title = state.flow === 'device' ? '' : 'Not used by this flow. The value is retained in the connection.';
   $('#flowConnectionHint').textContent = needsBrowserRedirect
     ? 'This flow uses the authorization endpoint, token endpoint and redirect URI.'
+    : state.flow === 'device' ? 'This flow uses the device authorization and token endpoints. No redirect URI or PKCE is used. If discovery does not advertise the device endpoint, use Manual endpoints.'
     : 'This flow uses the token endpoint. Authorization endpoint and redirect URI are inactive; their values are retained.';
 }
 export function renderConnectionMode() {
   const manual = connectionValue('connectionMode') === 'manual';
   $('#discoveryControls').hidden = manual;
   $('#endpointFields').hidden = !manual && !connectionValue('tokenEndpoint');
-  for (const key of ['authorizationEndpoint','tokenEndpoint']) $('[data-connection="' + key + '"]').readOnly = !manual;
+  for (const key of ['authorizationEndpoint','tokenEndpoint','deviceAuthorizationEndpoint']) $('[data-connection="' + key + '"]').readOnly = !manual;
   $('[data-connection="issuer"]').closest('label').hidden = manual;
   $('#loadMetadata').textContent = loadedMetadataUrl ? 'Refresh provider configuration' : 'Load configuration';
   renderConnectionApplicability();
@@ -121,7 +126,7 @@ export async function loadProfiles() {
   renderProfiles();
 }
 export function applyDiscovery(candidate) {
-  for (const key of ['metadataUrl','issuer','authorizationEndpoint','tokenEndpoint']) setConnectionValue(key, candidate[key]);
+  for (const key of ['metadataUrl','issuer','authorizationEndpoint','tokenEndpoint','deviceAuthorizationEndpoint']) setConnectionValue(key, candidate[key]);
   loadedMetadataUrl = candidate.metadataUrl;
   discoveryLoadedAt = candidate.discoveryLoadedAt;
   metadataCandidate = null;
@@ -145,11 +150,11 @@ export async function loadMetadata() {
     if (requestId !== discoveryRequest) return;
     if (!response.ok) throw new Error(candidate.error || 'Provider configuration could not be loaded.');
     const current = connectionFields();
-    const changes = ['issuer','authorizationEndpoint','tokenEndpoint'].filter(key => current[key] !== candidate[key]);
+    const changes = ['issuer','authorizationEndpoint','tokenEndpoint','deviceAuthorizationEndpoint'].filter(key => (current[key] || '') !== (candidate[key] || ''));
     if (current.tokenEndpoint && changes.length) {
       metadataCandidate = candidate;
       $('#metadataChanges').replaceChildren();
-      const labels = {issuer:'Issuer',authorizationEndpoint:'Authorization endpoint',tokenEndpoint:'Token endpoint'};
+      const labels = {issuer:'Issuer',authorizationEndpoint:'Authorization endpoint',tokenEndpoint:'Token endpoint',deviceAuthorizationEndpoint:'Device authorization endpoint'};
       for (const key of changes) {
         const row = document.createElement('div');
         row.className = 'metadata-change';
@@ -209,7 +214,7 @@ export function bindConnections(onChange = () => {}) {
     $('#discoveryStatus').textContent = connectionValue('metadataUrl') === loadedMetadataUrl ? 'Using the loaded provider configuration.' : 'URL changed. Load this URL before saving or running a flow.';
   };
   $$('[data-connection]').forEach(input => input.addEventListener('input', () => {
-    if (connectionValue('connectionMode') === 'manual' && ['authorizationEndpoint','tokenEndpoint'].includes(input.dataset.connection)) {
+    if (connectionValue('connectionMode') === 'manual' && ['authorizationEndpoint','tokenEndpoint','deviceAuthorizationEndpoint'].includes(input.dataset.connection)) {
       loadedMetadataUrl = '';
       discoveryLoadedAt = '';
     }

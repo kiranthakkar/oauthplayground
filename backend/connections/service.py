@@ -96,6 +96,8 @@ class ProfileService:
         https_url(incoming.get("tokenEndpoint"), "Token endpoint")
         if incoming.get("authorizationEndpoint"):
             https_url(incoming["authorizationEndpoint"], "Authorization endpoint")
+        if incoming.get("deviceAuthorizationEndpoint"):
+            https_url(incoming["deviceAuthorizationEndpoint"], "Device authorization endpoint")
         if incoming.get("connectionMode") == "discovery":
             https_url(incoming.get("metadataUrl"), "OpenID configuration URL")
             https_url(incoming.get("issuer"), "Issuer")
@@ -119,13 +121,14 @@ class ProfileService:
         self.store.save_profiles([profile for profile in profiles if profile.get("id") != record["id"]] + [record])
         return {**record, **{key: value for key, value in config.items() if key != "clientSecret"}, "hasClientSecret": bool(config.get("clientSecret"))}
 
-    def resolve_connection(self, payload):
+    def resolve_connection(self, payload, *, device=False):
         profile_id = payload.get("profileId", "")
         stored = self.read_config(profile_id) if profile_id else {}
         config = {**stored, **{key: value for key, value in payload.items() if key in PROFILE_CONFIG_KEYS}}
+        protected_keys = ("clientId", "tokenEndpoint") + (("deviceAuthorizationEndpoint",) if device else ())
         if profile_id and not config.get("clientSecret") and config.get("clientAuth") != "none":
-            if stored.get("clientSecret") and any(config.get(key) != stored.get(key) for key in ("clientId", "tokenEndpoint")):
-                raise ValueError("Enter the client secret again after changing the client ID or token endpoint.")
+            if stored.get("clientSecret") and any(config.get(key) != stored.get(key) for key in protected_keys):
+                raise ValueError("Enter the client secret again after changing the client ID or an endpoint used by this request.")
             config["clientSecret"] = stored.get("clientSecret", "")
         return config
 

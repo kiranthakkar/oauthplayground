@@ -4,7 +4,7 @@ import {redact} from '../security/redaction.js';
 
 const storageKey = 'oauth-playground-trace';
 const maxEntries = 100, maxExchanges = 20, maxEntryChars = 64000, maxSessionBytes = 512 * 1024;
-const flowLabels = {authcode:'Authorization Code',oidc:'OpenID Connect',twoleg:'Client Credentials',threeleg:'Authorization Code',idjag:'ID token → ID-JAG',jagaccess:'ID-JAG → Access token'};
+const flowLabels = {authcode:'Authorization Code',device:'Device Authorization',oidc:'OpenID Connect',twoleg:'Client Credentials',threeleg:'Authorization Code',idjag:'ID token → ID-JAG',jagaccess:'ID-JAG → Access token'};
 const saved = readSession(storageKey, []);
 let trace = Array.isArray(saved) ? saved.filter(entry => entry && typeof entry === 'object' && (entry.type !== 'flow' || (typeof entry.id === 'string' && Array.isArray(entry.exchanges) && entry.exchanges.every(exchange => exchange && typeof exchange === 'object')))).slice(-maxEntries).map(entry => redact(entry, '', false)) : [];
 
@@ -94,6 +94,11 @@ function host(url) { try { return new URL(url).host; } catch { return 'Provider 
 function outcome(exchange) {
   if (!exchange) return '';
   const provider = exchange.provider;
+  if (exchange.operation === 'device_poll') {
+    const error = provider?.response?.body?.error;
+    if (error === 'authorization_pending') return 'Authorization pending';
+    if (error === 'slow_down') return 'Polling slowed';
+  }
   if (exchange.outcome === 'success') return 'HTTP ' + (provider.response?.status ?? '?');
   if (exchange.outcome === 'http_error') return (exchange.operation === 'api' ? 'API HTTP ' : 'IdP HTTP ') + (provider.response?.status ?? '?');
   const target = exchange.operation === 'api' ? 'API' : 'IdP';
@@ -128,7 +133,7 @@ export function renderTrace() {
     }
     const browser = details(key + ':browser','Browser → Local relay <span class="hint">' + esc(ms(exchange.browser?.durationMs)) + '</span>',pre(exchange.browser));
     const content = primary + browser;
-    return numbered ? details(key,(exchange.operation === 'api' ? 'API GET ' : exchange.grantType === 'refresh_token' ? 'Refresh access token ' : 'Token exchange ') + numbered + ' · ' + esc(outcome(exchange)),content,'trace-attempt') : content;
+    return numbered ? details(key,(exchange.operation === 'api' ? 'API GET ' : exchange.operation === 'device_authorization' ? 'Request device code ' : exchange.operation === 'device_poll' ? 'Token poll ' : exchange.grantType === 'refresh_token' ? 'Refresh access token ' : 'Token exchange ') + numbered + ' · ' + esc(outcome(exchange)),content,'trace-attempt') : content;
   }
   function renderFlow(entry) {
     const exchanges = Array.isArray(entry.exchanges) ? entry.exchanges : [];

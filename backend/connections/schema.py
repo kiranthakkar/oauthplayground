@@ -9,6 +9,7 @@ PROFILE_CONFIG_KEYS = {
     "clientAuth",
     "authorizationEndpoint",
     "tokenEndpoint",
+    "deviceAuthorizationEndpoint",
     "clientId",
     "clientSecret",
     "redirectUri",

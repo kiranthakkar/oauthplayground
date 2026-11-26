@@ -6,11 +6,13 @@ import {redact} from '../security/redaction.js';
 
 export let latestTokenResult = null;
 export const tokenResultsByFlow = {};
-let onRefresh = () => {};
+let onRefresh = () => {}, onClearTokens = () => {};
+export function bindTokenLifecycle(onClear) { onClearTokens = onClear; }
 export function bindRefreshAction(action) { onRefresh = action; }
 const tokenView = {idToken: 'encoded', accessToken: 'encoded'};
 const tokenResponseLayout = {
   authcode: {showIdToken: false, tokenLabel: 'Access token'},
+  device: {showIdToken: false, tokenLabel: 'Access token'},
   twoleg: {showIdToken: false, tokenLabel: 'Access token'},
   idjag: {showIdToken: false, tokenLabel: 'ID-JAG token'},
   jagaccess: {showIdToken: false, tokenLabel: 'Access token'},
@@ -61,6 +63,7 @@ export function tokenResultPanel() {
   return panel;
 }
 export function clearTokenResult() {
+  onClearTokens(state.flow);
   delete tokenResultsByFlow[state.flow];
   clearApiTest(state.flow);
   const panel = document.querySelector('#tokenResult');
@@ -102,6 +105,7 @@ export function renderTokenResult() {
   const layout = {...tokenResponseLayout[state.flow]};
   if (state.flow === 'authcode') layout.showIdToken = latestTokenResult.protocol === 'oidc';
   panel.querySelector('#tokenResultStatus').textContent = `HTTP ${status}` + (state.flow === 'authcode' ? (latestTokenResult.refreshed ? ' · Refresh response · Original authorization: ' : ' · Last request: ') + (latestTokenResult.protocol === 'oidc' ? 'OpenID Connect' : 'OAuth 2.0') + ' · PKCE ' + (latestTokenResult.pkce ? 'on (S256)' : 'off') : '');
+  if (state.flow === 'device') layout.showIdToken = Boolean(body.id_token);
   if (latestTokenResult.refreshed) layout.tokenLabel = 'Access token';
   renderRefreshToken(panel, latestTokenResult);
   renderApiTester(latestTokenResult);

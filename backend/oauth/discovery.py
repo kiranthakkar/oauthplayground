@@ -63,5 +63,6 @@ def discover_provider(metadata_url):
         "issuer": issuer,
         "authorizationEndpoint": endpoint("authorization_endpoint", "Metadata authorization endpoint"),
         "tokenEndpoint": endpoint("token_endpoint", "Metadata token endpoint"),
+        "deviceAuthorizationEndpoint": endpoint("device_authorization_endpoint", "Metadata device authorization endpoint") if document.get("device_authorization_endpoint") is not None else "",
         "discoveryLoadedAt": now(),
     }

@@ -16,6 +16,7 @@ PUBLIC_ASSETS = {
     "/js/components/trace.js": ("js/components/trace.js", "text/javascript; charset=utf-8"),
     "/js/components/api-tester.js": ("js/components/api-tester.js", "text/javascript; charset=utf-8"),
     "/js/components/tokens.js": ("js/components/tokens.js", "text/javascript; charset=utf-8"),
+    "/js/playground/device.js": ("js/playground/device.js", "text/javascript; charset=utf-8"),
     "/js/playground/flows.js": ("js/playground/flows.js", "text/javascript; charset=utf-8"),
     "/js/playground/refresh.js": ("js/playground/refresh.js", "text/javascript; charset=utf-8"),
     "/js/playground/requests.js": ("js/playground/requests.js", "text/javascript; charset=utf-8"),

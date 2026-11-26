@@ -5,6 +5,7 @@ import {state} from './state.js';
 export const flowWorkspaces = {
   authcode: 'playground',
   twoleg: 'playground',
+  device: 'playground',
   idjag: 'exchanges',
   jagaccess: 'exchanges',
 };

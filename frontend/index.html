@@ -22,6 +22,7 @@
       <h2 class="eyebrow" id="sidebarHeading">Grant flows</h2>
       <nav id="grantNav" class="flow-nav" aria-label="Grant flows">
         <button type="button" data-flow="authcode" class="active" aria-current="page">Authorization Code<span>OAuth / OIDC · Optional PKCE</span></button>
+        <button type="button" data-flow="device">Device Authorization<span>Verify on another device</span></button>
         <button type="button" data-flow="twoleg">Client Credentials<span>Machine-to-machine</span></button>
       </nav>
       <nav id="exchangeNav" class="flow-nav" aria-label="Token exchanges" hidden>
@@ -54,6 +55,7 @@
   <div class="fields" id="endpointFields">
     <label class="full">Issuer<input data-connection="issuer" readonly placeholder="Loaded from provider metadata"></label>
     <label class="full">Authorization endpoint<input data-connection="authorizationEndpoint" type="url" readonly placeholder="Loaded from provider metadata"></label>
+    <label class="full">Device authorization endpoint<input data-connection="deviceAuthorizationEndpoint" type="url" readonly placeholder="Loaded when advertised by provider metadata"></label>
     <label class="full">Token endpoint<input data-connection="tokenEndpoint" type="url" readonly placeholder="Loaded from provider metadata"></label>
   </div>
   <div class="fields">
@@ -90,6 +92,21 @@
   <p class="hint option-hint">Client authentication is configured separately in Edit connection. PKCE does not change your client secret or authentication method.</p>
   <p class="authorization-error" id="authorizationError" role="alert" hidden></p>
   <div class="row"><button type="button" class="primary authorize" id="startAuthorization">Start OIDC sign-in →</button></div>
+</div>
+<div class="flow" id="device">
+  <h2>Device Authorization</h2><p class="sub">Request a code, approve access on a verification page, and let the playground poll for tokens.</p>
+  <div class="fields"><label class="full">Scopes<input data-key="customScopes" placeholder="openid profile offline_access or your API scopes"></label></div>
+  <p class="hint option-hint">Uses the shared client authentication setting. Your provider must enable the device grant for this client. No redirect URI or PKCE is used.</p>
+  <div class="row"><button type="button" class="primary" id="startDevice">Request device code</button><button type="button" class="secondary" id="stopDevice" hidden>Stop polling</button></div>
+  <p class="hint option-hint" id="deviceStatus" role="status">Ready to request a device code.</p>
+  <section class="token-card device-instructions" id="deviceInstructions" hidden>
+    <h3>Approve this device</h3>
+    <p class="hint">Visit the verification URL and enter the user code. Confirm that the code on the provider page matches.</p>
+    <p><a id="deviceVerificationUrl" target="_blank" rel="noopener noreferrer"></a></p>
+    <div class="section-heading"><pre class="device-user-code" id="deviceUserCode"></pre><button type="button" class="secondary" id="copyDeviceUserCode">Copy user code</button></div>
+    <a class="device-link" id="deviceVerificationLink" target="_blank" rel="noopener noreferrer">Open verification page ↗</a>
+    <p class="hint" id="deviceTiming"></p>
+  </section>
 </div>
 <div class="flow" id="twoleg"><h2>2-legged OAuth</h2><p class="sub">Machine-to-machine access using the shared connection.</p><div class="fields"><label class="full">Custom scopes<input data-key="customScopes" value="urn:opc:idm:__myscopes__" placeholder="api.read api.write"></label></div><div class="row"><button class="primary token">Request access token →</button></div></div>
 <div class="flow" id="idjag"><h2>ID token to ID-JAG token</h2><p class="sub">Exchange an ID token using the selected connection.</p><div class="fields"><label class="full">ID token<textarea data-key="idToken" placeholder="Paste the encoded ID token"></textarea></label><label>Scope<input data-key="customScopes"></label><label>Resource<input data-key="resource" placeholder="https://api.example.com/"></label></div><div class="row"><button class="primary" id="exchangeIdJag">Exchange for ID-JAG token →</button></div></div>

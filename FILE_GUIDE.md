@@ -40,6 +40,7 @@ Follow these paths to understand one complete request:
 | File | Purpose |
 | --- | --- |
 | `backend/oauth/discovery.py` | Fetches and validates HTTPS OpenID provider metadata. Enforces discovery redirect/size rules and resolves supported root-relative endpoint paths. Does not access encrypted profile storage. |
+| `backend/oauth/device.py` | Builds the RFC 8628 device authorization POST using the configured HTTPS device endpoint and shared client authentication; token polling uses the normal grant builder. |
 | `backend/oauth/grants.py` | Builds the final token request from the endpoint, flow parameters and client authentication. Constructs a request without sending it. |
 | `backend/oauth/exchanges.py` | Builds the existing ID token → ID-JAG and ID-JAG → access token parameter sets. These are current protocol implementations, not provider administration adapters. |
 | `backend/oauth/client_auth.py` | Applies HTTP Basic, request-body or public-client authentication to the outgoing token request. |
@@ -89,7 +90,7 @@ Keep these markers as part of the chosen package structure.
 
 | File | Purpose |
 | --- | --- |
-| `frontend/index.html` | The actual app shell: three-area navigation, shared connection editor, four operation forms, including unified OAuth/OIDC Authorization Code, provider placeholder and collapsible trace container. |
+| `frontend/index.html` | The actual app shell: three-area navigation, shared connection editor, five operation forms, including unified OAuth/OIDC Authorization Code, provider placeholder and collapsible trace container. |
 | `frontend/styles/app.css` | Application styling: desktop/mobile layout, navigation, forms, disabled connection fields, token cards and grouped trace disclosures. |
 | `frontend/js/main.js` | Browser entry point. Imports and calls application initialization. |
 | `frontend/js/app.js` | Wires user controls to their owning modules, initializes the page, restores callbacks and starts profile/storage-status loading. |
@@ -109,9 +110,10 @@ Keep these markers as part of the chosen package structure.
 
 | File | Purpose |
 | --- | --- |
-| `frontend/js/playground/flows.js` | Reads active flow inputs, selects flows/workspaces, restores each area's selection and renders the flow guide and current result. Keeps the four operation keys separate. |
+| `frontend/js/playground/flows.js` | Reads active flow inputs, selects flows/workspaces, restores each area's selection and renders the flow guide and current result. Keeps the five operation keys separate. |
 | `frontend/js/playground/authorization-options.js` | Owns OAuth/OIDC and optional S256 PKCE controls, scope normalization, callback option restoration and legacy pending-flow conversion. Client authentication stays in the connection module. |
 | `frontend/js/playground/authorization.js` | Builds authorization redirects, saves pending PKCE/state/nonce settings, validates callbacks and initiates code exchange. Connects redirect/callback events to their parent trace. |
+| `frontend/js/playground/device.js` | Owns page-memory device sessions, safe verification links/user codes, interval/slowdown/backoff, expiry, cancellation, snapshot-based polling and per-flow token publication. |
 | `frontend/js/playground/refresh.js` | Executes manual refresh against the issuing connection snapshot; handles rotation, omitted refresh tokens, failures, duplicate clicks and late-result guards. |
 | `frontend/js/playground/requests.js` | Sends token/exchange requests through the relay, captures their originating flow and execution ID, unwraps the optional trace envelope and routes results to the proper flow. Only allowlisted returned token fields can be overlaid for explicit trace reveal. |
 | `frontend/js/security/pkce.js` | Generates random values and the local S256 PKCE challenge. |
@@ -132,6 +134,7 @@ These files are active tests for the new implementation. Old-looking names do no
 | File | Purpose |
 | --- | --- |
 | `tests/test_server.py` | Isolated HTTP/API regression checks for discovery, profiles, authentication, flows and static-file protection. Also supplies the synthetic provider, in-memory store and shared relay test helpers used by other test files. |
+| `tests/test_device.py` | Covers optional discovery endpoints, encrypted endpoint storage, standard device requests/polls, authentication, saved-secret destination protection and device-code trace redaction. |
 | `tests/test_resources.py` | Exercises API GET authentication, validation, JSON/text errors, redirects, redaction, response limits and independence from encrypted profiles. |
 | `tests/test_storage.py` | Uses disposable files to verify AgentSafe bootstrap, private file permissions, legacy empty-store repair and migration failure/retry guarantees. |
 | `tests/test_tracing.py` | Tests actual-hop trace observations, safe credentials, correlation, redirects, compatibility and distinct provider/local/network failures. Uses synthetic responses and the shared relay helpers. |
@@ -158,7 +161,7 @@ Browser trace history and pending authorization state live in the browser's sess
 
 The audit found no unused application source files from the original single-file implementation:
 
-- All 18 current browser JavaScript modules are reachable from `frontend/js/main.js`.
+- All 19 current browser JavaScript modules are reachable from `frontend/js/main.js`.
 - All backend implementation modules are reachable from `server.py`; package markers support that structure.
 - The old root-level `index.html` was already removed during extraction. The active shell is `frontend/index.html`.
 - Root-level `server.py` is intentionally retained as the small entry point, not as a second backend.
@@ -173,7 +176,8 @@ Cleanup completed after the audit: the obsolete standalone mockup (`work/mockups
 | --- | --- |
 | Navigation or workspace visibility | `frontend/js/workspace.js`, `frontend/js/playground/flows.js`, then shell/styles. |
 | Connection/discovery/profile editor behavior | `frontend/js/connections.js`; backend discovery or profile service for server rules. |
-| Token request parameters or authentication | `backend/oauth/grants.py`, `exchanges.py`, `client_auth.py`. Preserve browser payload/callback compatibility. |
+| Token request parameters or authentication | `backend/oauth/device.py` | Builds the RFC 8628 device authorization POST using the configured HTTPS device endpoint and shared client authentication; token polling uses the normal grant builder. |
+| `backend/oauth/grants.py`, `exchanges.py`, `client_auth.py`. Preserve browser payload/callback compatibility. |
 | Trace request capture or credential protection | `backend/shared/tracing.py`, `transport.py`; keep observations tied to the actual request. |
 | Trace presentation or retention | `frontend/js/components/trace.js`, `security/redaction.js`, styles. |
 | Token cards, copying, decoding or clearing | `frontend/js/components/api-tester.js` | Owns the collapsed Test an API panel, per-flow URLs/responses, latest-token GET requests, async/clear guards and grouped API trace correlation. Receives token lookup through app wiring. |

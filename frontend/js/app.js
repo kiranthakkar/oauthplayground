@@ -7,13 +7,16 @@ import {bindAuthorizationOptions, renderAuthorizationOptions, renderAuthorizatio
 import {startAuthorization, handleCallback} from './playground/authorization.js';
 import {requestToken} from './playground/requests.js';
 import {bindApiTester} from './components/api-tester.js';
+import {bindDeviceAuthorization, clearDeviceAuthorization} from './playground/device.js';
 import {refreshAccessToken} from './playground/refresh.js';
-import {bindRefreshAction, renderTokenResult, tokenResultsByFlow} from './components/tokens.js';
+import {bindRefreshAction, bindTokenLifecycle, renderTokenResult, tokenResultsByFlow} from './components/tokens.js';
 import {addTrace, renderTrace, copyTrace, clearTrace} from './components/trace.js';
 
 export function bindControls() {
   bindConnections(renderAuthorizationWarning);
   bindRefreshAction(refreshAccessToken);
+  bindTokenLifecycle(flow => { if (flow === 'device') clearDeviceAuthorization(); });
+  bindDeviceAuthorization();
   bindApiTester(flow => tokenResultsByFlow[flow]);
   bindAuthorizationOptions(() => { renderFlowGuide(); renderTokenResult(); });
   $$('[data-workspace]').forEach(button => button.onclick = () => selectWorkspace(button.dataset.workspace));

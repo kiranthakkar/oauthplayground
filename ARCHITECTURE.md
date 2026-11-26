@@ -24,7 +24,7 @@ Shared hosting, customer tenancy, remote access, centralized user accounts and t
 
 ## Current baseline
 
-`server.py` starts the server. `backend/http/` handles API routing and explicitly allowed public assets; `backend/oauth/` handles discovery and request construction; `backend/connections/` handles the existing profile schema and storage; `backend/shared/` handles transport and common helpers. `frontend/index.html`, `frontend/styles/app.css` and native modules under `frontend/js/` contain the existing UI and browser behavior. The app currently supports one Authorization Code flow with OAuth/OIDC and optional S256 PKCE, Client Credentials, ID token to ID-JAG and ID-JAG to access token.
+`server.py` starts the server. `backend/http/` handles API routing and explicitly allowed public assets; `backend/oauth/` handles discovery and request construction; `backend/connections/` handles the existing profile schema and storage; `backend/shared/` handles transport and common helpers. `frontend/index.html`, `frontend/styles/app.css` and native modules under `frontend/js/` contain the existing UI and browser behavior. The app currently supports one Authorization Code flow with OAuth/OIDC and optional S256 PKCE, Device Authorization, Client Credentials, ID token to ID-JAG and ID-JAG to access token.
 
 AgentSafe stores encrypted connection configuration in `appconfig`; `profiles.json` contains profile metadata only. The application already has isolated backend and frontend regression checks. Preserve the current behavior during module extraction, including the Clear tokens action, callback validation, per-flow results and discovery review rules in `AGENTS.md`.
 
@@ -40,7 +40,7 @@ The initial standalone UI mockup was removed after the workspace UI was implemen
 
 Playground and Token Exchanges share a compact connection selector and connection editor. Full endpoint and credential forms should not permanently dominate the workspace. Relevant fields depend on the selected operation; inactive fields retain their values. Discovery endpoints remain read-only unless manual mode is selected.
 
-The workspace uses one `authcode` screen with explicit OAuth/OIDC and PKCE on/off controls, defaulting to OIDC with S256. Client authentication remains a shared connection setting. Authorization options are experiment state, not profile data. Pending callbacks and results retain the original protocol/PKCE snapshot; legacy `oidc`/`threeleg` callbacks restore into this screen. OIDC results show both token cards; OAuth results show the access-token card. Device Authorization remains a future addition.
+The workspace uses one `authcode` screen with explicit OAuth/OIDC and PKCE on/off controls, defaulting to OIDC with S256. Client authentication remains a shared connection setting. Authorization options are experiment state, not profile data. Pending callbacks and results retain the original protocol/PKCE snapshot; legacy `oidc`/`threeleg` callbacks restore into this screen. OIDC results show both token cards; OAuth results show the access-token card. Device Authorization is now implemented as a separate standard grant.
 
 Provider environments and OAuth clients are managed through the shared connection editor and the environment context in Provider Configuration. A separate top-level Connections area can be reconsidered if these controls become crowded; it is not part of the initial three-area shell.
 
@@ -271,3 +271,12 @@ The collapsed Test an API panel is a separate response area below token results.
 The `/api/test-api` route delegates to `backend/resources/service.py`. It validates HTTPS URLs, constructs a GET with only the supplied bearer token and Accept header, and reuses the no-redirect transport. No profile/KMS credentials are resolved. Reads are bounded at 64 KiB; returned body and selected headers use the existing bounded sanitizer, including literal bearer echoes. API HTTP status is carried inside the result while a successful relay operation uses HTTP 200. Validation and network failures use relay error statuses.
 
 API calls have individual execution IDs within the token's trace group. Shared trace observations handle bodyless GETs and API-specific error wording. Browser and actual relay-to-API details remain distinct from token/IdP exchanges, and an API destination never overwrites the group's original token endpoint.
+
+
+## Implemented Device Authorization
+
+RFC 8628 is a standard grant, without a provider adapter. The encrypted connection blob gains the optional additive `deviceAuthorizationEndpoint` field; profiles lacking it remain readable and are never refreshed automatically. Discovery reads `device_authorization_endpoint` when advertised, and manual entry remains available. Device endpoint changes enter the same explicit review process. Device requests using a saved secret additionally validate this destination before secret reuse.
+
+`backend/oauth/device.py` constructs the device authorization POST through `/api/device-authorization`; polls use the existing token relay and standard `urn:ietf:params:oauth:grant-type:device_code` grant. Both use the registered client authentication, HTTPS validation, no redirects and actual-hop tracing. Device/user codes embedded in complete verification links are sanitized alongside credential values.
+
+`playground/device.js` owns one page-memory session and timers. It captures connection/scopes once, validates device response fields and HTTPS verification URLs, displays the user code, waits the initial/minimum interval (default five seconds), increases it by five on slow_down, backs off on transport failures and stops on terminal errors/expiry/cancellation. Identity guards discard stopped/replaced-session responses. Workspaces/profiles do not retarget a running session; reload ends it. Successful results use the existing per-flow token, refresh and API components; device ID-token cards appear only when returned. The initial request and every poll have separate execution IDs in one bounded trace group.
