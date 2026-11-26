@@ -1,13 +1,13 @@
 # OAuth Playground architecture
 
-Status: Module extraction and core workspace UI implemented locally
+Status: Modular workspace UI and grouped execution tracing implemented locally
 Date: 25 November 2026
 
 ## Purpose and scope
 
 OAuth Playground will remain a local application for configuring identity providers, exercising OAuth and OpenID Connect flows, and inspecting requests and responses. It will use one modular Python backend and a browser frontend. Standard protocol operations will work independently of provider administration integrations.
 
-This document records the agreed direction and the target architecture. The behavior-preserving module extraction and core three-area workspace UI have been implemented and verified locally. Provider integrations, storage model migrations and grouped execution tracing remain later phases. Proposed contracts and open decisions below describe those later phases rather than existing features.
+This document records the agreed direction and the target architecture. The behavior-preserving module extraction and core three-area workspace UI have been implemented and verified locally. Grouped execution tracing now observes both relay hops. Provider integrations and storage model migrations remain later phases. Proposed contracts and open decisions below describe those later phases rather than existing features.
 
 ### Agreed direction
 
@@ -28,7 +28,7 @@ Shared hosting, customer tenancy, remote access, centralized user accounts and t
 
 AgentSafe stores encrypted connection configuration in `appconfig`; `profiles.json` contains profile metadata only. The application already has isolated backend and frontend regression checks. Preserve the current behavior during module extraction, including the Clear tokens action, callback validation, per-flow results and discovery review rules in `AGENTS.md`.
 
-The interactive UI concept in `work/mockups/oauth-workspace.html` is a design reference using sample data. Its sample provider fields, available operations and responses are not implemented API contracts or evidence of vendor capabilities.
+The initial standalone UI mockup was removed after the workspace UI was implemented. The running frontend is now the UI reference. Provider Configuration remains a placeholder; its planned categories are not implemented API contracts or evidence of vendor capabilities.
 
 ## UI responsibilities
 
@@ -46,7 +46,7 @@ Provider environments and OAuth clients are managed through the shared connectio
 
 Provider Configuration exposes capabilities the selected adapter implements. Similar tasks may share forms; genuinely different provider concepts retain provider-specific labels and fields. “Test in Playground” populates generic connection settings and never makes protocol execution depend on that adapter.
 
-Request results sit below the request form. The existing browser/relay trace is presented in a collapsible bottom panel; actual provider-hop tracing is still pending. Show working features; planned or unsupported operations must not appear runnable.
+Request results sit below the request form. A collapsible bottom panel groups actual browser/relay and relay/IdP observations, with provider detail first and setup events collapsed. Show working features; planned or unsupported operations must not appear runnable.
 
 ## Module boundaries
 
@@ -176,7 +176,7 @@ Do not change, delete or regenerate local `appconfig` or AgentSafe configuration
 
 ## Request execution and tracing
 
-Use a prepared request representation containing method, endpoint, relevant headers and ordered form parameters. Authentication is applied in the backend immediately before dispatch. Generate sanitized trace data from the same request representation used by transport; do not reconstruct the provider request independently in JavaScript. Keep trace metadata separate from OAuth response fields in a versioned local API envelope when this feature is introduced.
+Use a prepared request representation containing method, endpoint, relevant headers and ordered form parameters. Authentication is applied in the backend immediately before dispatch. Generate sanitized trace data from the same request representation used by transport; do not reconstruct the provider request independently in JavaScript. The implemented opt-in version-1 local API envelope separates `playgroundTrace` observations from `result.status/body`. Existing callers without the trace header retain the original provider response shape.
 
 One exchange groups browser-to-relay and relay-to-provider observations under an execution ID. Record method, destination, sanitized request details, response status, start time, duration and outcome. Distinguish total browser-observed duration from provider-hop duration. For authorization flows, group redirect, callback and token exchange under the parent attempt. The application observes those boundaries; it does not capture the provider's internal login screens or processing.
 
@@ -184,7 +184,7 @@ The collapsed UI shows flow, destination, outcome and duration. Expanded detail 
 
 Default traces redact secrets, tokens, authorization codes, assertions, PKCE verifiers and nonces, including nested data and URL parameters. Endpoint configuration URLs remain visible, while sensitive query values are masked. Saved secrets, private keys and real Basic Authorization values are never returned to the browser, including when reveal is enabled. Mark injected credentials as present/redacted instead.
 
-During extraction, preserve current trace behavior. Before expanding tracing, bound session retention and decide which token-bearing response fields may be retained for explicit reveal. Server-side administration records must always be sanitized. Clear tokens and Clear trace remain separate controls; neither promises cryptographic memory erasure.
+Implemented retention is 100 flow/event entries, 20 exchanges within an authorization attempt and 512 KiB of redacted serialized session history. Large details are explicitly truncated or omitted. Persisted history and legacy sessions are redacted. The page may explicitly reveal browser-side transient values and allowlisted returned OAuth token fields in memory; provider request secrets/assertions and authentication credentials remain masked. Server-side administration records must always be sanitized. Clear tokens and Clear trace remain separate controls; neither promises cryptographic memory erasure.
 
 Transport has explicit timeouts, response-size limits and structured failures. Redirect policy is operation-specific: discovery preserves HTTPS validation, and credential-bearing management/token requests must not forward credentials to another origin through automatic redirects. Do not retry token redemptions or configuration writes by default. Read retries may be bounded; write retries require an operation-specific idempotency or reconciliation strategy. Treat rate limits and provider request identifiers as structured diagnostics.
 
@@ -221,13 +221,13 @@ Add meaningful coverage for provider contract compatibility, duplicate IDs, unsu
 
 ### Phases and review gates
 
-Phases 1 and 2 are complete locally. Verification for extraction passed 29 backend/storage tests and 22 frontend checks, Python compilation, exact shell/CSS comparison against the previous checkpoint, HTTP asset restrictions and browser checks using synthetic provider responses. The core workspace UI was subsequently implemented before the new data-model phase, preserving the existing profile/API format. It passed 29 backend/storage tests and 29 frontend checks, desktop/narrow-screen browser checks using synthetic responses, JavaScript/Python checks and live asset restrictions. Provider Configuration is a placeholder; provider writes and grouped tracing have not started.
+Phases 1 and 2 are complete locally. Verification for extraction passed 29 backend/storage tests and 22 frontend checks, Python compilation, exact shell/CSS comparison against the previous checkpoint, HTTP asset restrictions and browser checks using synthetic provider responses. The core workspace UI was subsequently implemented before the new data-model phase, preserving the existing profile/API format. It passed 29 backend/storage tests and 29 frontend checks, desktop/narrow-screen browser checks using synthetic responses, JavaScript/Python checks and live asset restrictions. Provider Configuration remains a placeholder. Grouped tracing was subsequently implemented independently of the shared-model migration; provider writes have not started.
 
 1. **Architecture review:** resolve the first implementation choices below. No application changes in this phase.
 2. **Behavior-preserving extraction:** split modules/assets, preserve startup, routes, profile format and UI behavior; update asset allowlists and test harnesses. Create a local checkpoint after verification.
 3. **Core workspace UI:** implement the three-area layout, compact connection editor and collapsible trace using existing flow and storage behavior. This is implemented; provider administration remains unavailable and connections are selected for each exchange step using existing profiles.
 4. **Shared models and contracts:** introduce IDs, versioned connection records, explicit source/target references, provider registry, declarative forms, common errors and a fake adapter. Review and test migration separately from extraction.
-5. **Execution and tracing:** introduce correlated executions and actual provider-hop tracing with redaction and bounded retention. Review the local API envelope change explicitly.
+5. **Execution and tracing:** implemented with per-exchange correlation, authorization parent groups, actual provider observations, explicit failure states, permanent credential masking, bounded redacted persistence and an opt-in versioned API envelope. Existing API consumers remain compatible.
 6. **First provider journey:** implement list/read and then reviewed creation/editing of an OAuth application for the selected provider; support Test in Playground.
 7. **Second provider:** implement the same journey with another adapter to prove extension boundaries. Expand trust/policy management and additional protocols incrementally.
 
@@ -240,7 +240,7 @@ Each phase ends with working checks and a reviewable change. Do not combine migr
 | First provider and administrative journey | OCI IAM Domains application/client list, read, create/edit, then Test in Playground; confirm before provider work. |
 | First provider credential methods and scopes | Verify against the selected management APIs before finalizing credential forms. |
 | ID-JAG compatibility target | Assess current builders against an explicitly selected draft revision; document deviations before changing behavior. |
-| Trace retention and reveal policy | Bound trace count/size and preserve separate token clearing; settle before new tracing is implemented. |
+| Trace retention and reveal policy | Implemented: 100 entries, 20 exchanges per authorization attempt, 512 KiB persisted history, always-redacted persistence and explicit in-memory transient reveal; token clearing stays separate. |
 | Administrative operation history | Decide metadata fields, local retention and encryption before any administration writes ship. |
 | Exact schemas and routes | Define versioned request/response and form contracts during the shared-contract phase. |
 | Custom provider UI escape hatch | Begin with declarative forms; add a reviewed extension only for a demonstrated need. |

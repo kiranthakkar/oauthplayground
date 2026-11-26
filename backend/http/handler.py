@@ -1,7 +1,6 @@
 """HTTP boundary: existing routes and explicit public assets only."""
 import json
 from http.server import BaseHTTPRequestHandler
-from urllib.error import URLError
 from urllib.parse import urlsplit
 
 from agentsafe import AgentSafeError
@@ -14,6 +13,7 @@ from backend.oauth.grants import build_token_request
 from backend.settings import FRONTEND
 from backend.shared.errors import SecretStoreNotInitialized
 from backend.shared.transport import send_token_request
+from backend.shared.tracing import TokenTrace
 
 
 class PlaygroundHandler(BaseHTTPRequestHandler):
@@ -106,16 +106,34 @@ class PlaygroundHandler(BaseHTTPRequestHandler):
             "/api/id-jag-to-access-token",
         }:
             return self.send_json(404, {"error": "Not found"})
+        trace = TokenTrace(self.headers.get("X-Playground-Execution")) if self.headers.get("X-Playground-Trace") == "1" else None
         try:
             payload = self.read_body()
+            if not isinstance(payload, dict):
+                raise ValueError("A JSON object is required.")
             config = self.profiles.resolve_connection(payload)
+            if trace:
+                trace.protect(config.get("clientSecret"))
             request = build_token_request(self.path, payload, config)
-            status, result = send_token_request(request)
-            self.send_json(status, result)
+            status, result = send_token_request(request, trace, config.get("clientAuth", "basic"))
+            self.send_token_result(status, result, trace)
         except SecretStoreNotInitialized as error:
-            self.send_json(503, {"code": "secrets_not_initialized", "error": str(error)})
-        except (ValueError, json.JSONDecodeError, URLError, AgentSafeError) as error:
-            self.send_json(400, {"error": str(error)})
+            if trace:
+                trace.local_failure("secret_store")
+            self.send_token_result(503, {"code": "secrets_not_initialized", "error": str(error)}, trace)
+        except (ValueError, OSError, AgentSafeError) as error:
+            if trace and trace.provider["outcome"] == "not_sent":
+                trace.local_failure("secret_store" if isinstance(error, AgentSafeError) else "local_validation")
+            if trace and trace.provider["outcome"] in ("network_error", "invalid_response"):
+                message = trace.provider["error"]["message"]
+            else:
+                message = str(error)
+            self.send_token_result(400, {"error": message}, trace)
+
+    def send_token_result(self, status, result, trace):
+        # Opt-in envelope keeps trace metadata outside provider JSON and leaves
+        # existing API callers' response shape unchanged.
+        self.send_json(status, trace.envelope(status, result) if trace else result)
 
     def do_DELETE(self):
         if not self.path.startswith("/api/profiles/"):

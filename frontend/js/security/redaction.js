@@ -1,15 +1,24 @@
 import {$} from '../dom.js';
 
-export function redact(value, key = '') {
-  if ($('#showSecrets').checked) return value;
-  if (/secret|token|authorization|verifier|code|nonce|assertion/i.test(key) && !/Endpoint$/i.test(key))
-    return typeof value === 'string' && value ? '[redacted]' : value;
-  if (Array.isArray(value)) return value.map(item => redact(item));
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k,v]) => [k,redact(v,k)]));
-  if (key === 'url' && typeof value === 'string') {
+const sensitive = /secret|token|authorization|verifier|code|nonce|assertion|password|private.?key/i;
+const permanent = /secret|authorization|password|private.?key/i;
+
+export function redact(value, key = '', reveal = $('#showSecrets').checked) {
+  const endpoint = /Endpoint$/i.test(key);
+  if (!endpoint && (permanent.test(key) || (!reveal && sensitive.test(key)))) {
+    if (value === 'Basic [redacted]') return value;
+    return value === '' || value == null ? value : '[redacted]';
+  }
+  if (Array.isArray(value)) return value.map(item => redact(item, '', reveal));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k,v]) => [k,redact(v,k,reveal)]));
+  if ((['url','location'].includes(key.toLowerCase()) || endpoint) && typeof value === 'string') {
     try {
       const url = new URL(value, location.origin);
-      for (const k of [...url.searchParams.keys()]) if (/secret|token|authorization|verifier|code|nonce|assertion/i.test(k)) url.searchParams.set(k, '[redacted]');
+      if (url.username) url.username = '[redacted]';
+      if (url.password) url.password = '[redacted]';
+      for (const k of [...url.searchParams.keys()]) {
+        if (permanent.test(k) || (!reveal && sensitive.test(k))) url.searchParams.set(k, '[redacted]');
+      }
       return value.startsWith('/') ? url.pathname + url.search : url.href;
     } catch {}
   }

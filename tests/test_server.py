@@ -102,7 +102,7 @@ class TestHandler(PlaygroundHandler):
         pass
 
 
-class ConnectionTests(unittest.TestCase):
+class RelayTestCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.http = ThreadingHTTPServer(("127.0.0.1", 0), TestHandler)
@@ -120,11 +120,11 @@ class ConnectionTests(unittest.TestCase):
         TestHandler.records.clear()
         TestHandler.memory.entries.clear()
 
-    def call(self, path, payload=None, method=None):
+    def call(self, path, payload=None, method=None, headers=None):
         request = Request(
             self.base + path,
             data=json.dumps(payload).encode() if payload is not None else None,
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", **(headers or {})},
             method=method or ("POST" if payload is not None else "GET"),
         )
         try:
@@ -138,6 +138,8 @@ class ConnectionTests(unittest.TestCase):
     def save(self, **changes):
         return self.call("/api/profiles", {**CONNECTION, "id": "test-profile", "name": "Test connection", **changes})
 
+
+class ConnectionTests(RelayTestCase):
     def test_discovery_does_not_need_agent_safe(self):
         with patch.object(discovery, "build_opener") as opener, patch.object(TestProfileStore, "safe", side_effect=AssertionError("Discovery accessed KMS")):
             opener.return_value.open.return_value = ProviderResponse(json.dumps(DOCUMENT).encode())

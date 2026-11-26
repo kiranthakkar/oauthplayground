@@ -7,7 +7,7 @@ This is a local, loopback-only OAuth test utility. It has no build step:
 - `server.py` is the startup entry point; `backend/http/` handles HTTP and lists every public asset explicitly.
 - `backend/oauth/` owns discovery, token request construction and client authentication.
 - `backend/connections/` owns the existing encrypted profile schema, storage and profile service.
-- `backend/shared/` owns token transport, URL validation, timestamps and storage errors.
+- `backend/shared/` owns token transport, per-request IdP trace sanitization, URL validation, timestamps and storage errors.
 - `frontend/index.html` is the existing UI shell; `frontend/styles/app.css` styles the three-area workspace.
 - `frontend/js/main.js` starts the app; `app.js` wires controls to workspace, connection, flow, authorization, token and trace modules. `workspace.js` renders workspace navigation; `playground/flows.js` owns flow/workspace selection.
 - `requirements.txt` pins `agentconfigsafe[oci]` for encrypted profile storage.
@@ -38,7 +38,11 @@ venv/bin/python server.py
 - Keep all five existing flow keys and request semantics. Workspace changes preserve each area's last selected flow, DOM inputs, shared connection and flow-specific results.
 - Authorization callbacks must select the originating flow and its workspace. Provider Configuration hides protocol controls/results/trace without deleting them; late responses remain associated with their originating flow.
 - The shared connection editor may be collapsed. Closing it preserves edits without saving; connection validation errors open it so their message is visible.
-- Token results appear after the request form. The collapsible bottom trace retains existing session/redaction behavior and does not claim to capture the provider hop.
+- Token results appear after the request form. The collapsible bottom trace groups each exchange's browser and actual IdP hops. Derive the IdP observation in Python from the request actually dispatched; never reconstruct it in JavaScript.
+- Keep execution IDs stable per exchange and correlate replies before accepting their metadata/results. Authorization redirect, callback and code-exchange retries share a parent trace ID stored with pending authorization state.
+- Preserve expanded trace details on updates. Keep setup/navigation events and the flow guide collapsed; distinguish IdP rejection, network failure, local non-dispatch and unknown dispatch after browser connection loss.
+- Trace metadata uses an opt-in version-1 envelope separate from provider JSON. Callers without the trace header retain the existing API response shape.
+- Clear trace or retention eviction during an in-flight request must not resurrect that entry at completion.
 
 - One shared connection panel supplies provider and client settings to every flow; scopes, nonce, prompt, extra parameters and pasted tokens stay flow-specific.
 - Discovery is the default connection mode; manual endpoint entry remains available as an advanced mode.
@@ -51,7 +55,8 @@ venv/bin/python server.py
 - An exchange records the flow that initiated it before the network request, so changing tabs during an in-flight request cannot misfile its response.
 - OIDC keeps both token cards. Every other flow hides the ID-token card. The `idjag` flow relabels the `access_token` card to **ID-JAG token**.
 - Token display/copy controls operate on the active flow's latest result. JWT decoding is local only and does not verify a signature.
-- Request traces live only in browser session storage and redact secrets, tokens, authorization codes, PKCE verifiers, and nonces unless the user explicitly enables the reveal control.
+- Trace persistence is redacted regardless of the reveal control, including legacy sessions loaded from storage. Retain at most 100 flow/event entries, 20 exchanges per authorization attempt and 512 KiB of serialized history; bound large values/details.
+- The explicit reveal control may show browser-side transient values and returned OAuth token fields in page memory only. Client secrets, private keys and real Authorization headers always stay masked. Backend IdP request secrets/assertions and other sanitized provider detail are never restored from raw payloads.
 - Trace redaction matches on key name (`secret`, `token`, `authorization`, `verifier`, `code`, `nonce`). Keys ending in `Endpoint` (e.g. `tokenEndpoint`, `authorizationEndpoint`) are configuration URLs, not secret values, and must stay visible in the trace even though their names contain a matched substring.
 
 ## Profile-storage requirements
@@ -66,7 +71,7 @@ venv/bin/python server.py
 
 ## Safety and implementation rules
 
-- Keep the server bound to `127.0.0.1` and require `https://` token endpoints.
+- Keep the server bound to `127.0.0.1` and require `https://` token endpoints. Token redirects must be reported as responses rather than silently followed.
 - The HTTP server serves only the app shell (`/`, `/index.html`), individually named public CSS/JavaScript assets in `backend/http/routes.py`, and the defined `/api/*` routes. Every new public module must be added to that allowlist. Never let static-file serving fall through to other project files (`server.py`, `profiles.json`, `appconfig`, `.agentsafe/`, `requirements.txt`, `venv/`, docs) — those must 404.
 - Use test credentials only. Do not log decrypted values or tokens.
 - Preserve callback state validation and the rule that an authorization error is never exchangeable.

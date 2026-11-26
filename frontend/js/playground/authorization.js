@@ -5,7 +5,7 @@ import {random, challenge} from '../security/pkce.js';
 import {connectionError, reportError, restorePendingConnection, renderConnectionMode} from '../connections.js';
 import {fields, selectFlow, steps} from './flows.js';
 import {requestToken} from './requests.js';
-import {addTrace} from '../components/trace.js';
+import {beginAuthorizationTrace, recordAuthorizationCallback} from '../components/trace.js';
 
 export async function startAuthorization() {
   const error = connectionError(true);
@@ -25,8 +25,8 @@ export async function startAuthorization() {
       parameters[key.trim()] = parts.join('=').trim();
     }
     for (const [key,value] of Object.entries(parameters)) url.searchParams.set(key,value);
-    addTrace('Authorization request', {method:'GET',url:url.href,parameters});
-    sessionStorage.setItem('oauth-playground-pending', JSON.stringify({...config,verifier,state,nonce}));
+    const traceFlowId = beginAuthorizationTrace(config.flow,config.tokenEndpoint,{method:'GET',url:url.href,parameters});
+    sessionStorage.setItem('oauth-playground-pending', JSON.stringify({...config,verifier,state,nonce,traceFlowId}));
     setStatus('Redirecting');
     location.assign(url.href);
   } catch (error) { reportError(error.message); }
@@ -48,7 +48,11 @@ export function handleCallback() {
     const exchangeable = valid && Boolean(query.get('code')) && !query.has('error');
     $('#exchange').hidden = !exchangeable;
     $('#callbackText').textContent = query.has('error') ? 'Provider returned ' + query.get('error') + ': ' + (query.get('error_description') || '') : exchangeable ? 'Authorization code received. State validated.' : 'State mismatch or no pending authorization. Exchange blocked.';
-    addTrace('Authorization callback',{parameters:Object.fromEntries(query),stateValid:valid});
+    const traceFlowId = recordAuthorizationCallback(pending?.traceFlowId,pending?.flow || state.flow,{parameters:Object.fromEntries(query),stateValid:valid});
+    if (pending) {
+      pending.traceFlowId = traceFlowId;
+      sessionStorage.setItem('oauth-playground-pending',JSON.stringify(pending));
+    }
     $('#exchange').onclick = () => {
       if (!exchangeable) return;
       requestToken(pending,{grant_type:'authorization_code',code:query.get('code'),redirect_uri:pending.redirectUri,code_verifier:pending.verifier});

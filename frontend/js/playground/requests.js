@@ -1,8 +1,20 @@
 import {$, setStatus} from '../dom.js';
 import {state} from '../state.js';
 import {postJson} from '../api.js';
-import {addTrace} from '../components/trace.js';
+import {beginExchangeTrace, finishExchangeTrace} from '../components/trace.js';
 import {showTokenResult} from '../components/tokens.js';
+
+function includeReturnedTokens(provider, body) {
+  const safeBody = provider?.response?.body;
+  if (!safeBody || typeof safeBody !== 'object' || !body || typeof body !== 'object') return provider;
+  const transient = {};
+  for (const key of ['access_token','id_token','refresh_token','token_type','issued_token_type']) {
+    if (Object.hasOwn(safeBody,key) && typeof body[key] === 'string') transient[key] = body[key];
+  }
+  // Only OAuth token fields already returned to this page may be revealed.
+  // Keep all other server-sanitized detail (especially echoed credentials).
+  return {...provider,response:{...provider.response,body:{...safeBody,...transient}}};
+}
 
 export async function requestToken(config, params, relayPath = '/api/token', endpointPayload = {}) {
   const requestFlow = config.flow || state.flow;
@@ -10,19 +22,28 @@ export async function requestToken(config, params, relayPath = '/api/token', end
     showTokenResult(400, {error:'No authorization code was available to exchange.'}, requestFlow);
     return;
   }
+  const id = crypto.randomUUID(), started = performance.now();
   const button = $('#exchange');
   button.disabled = true;
   setStatus('Requesting token');
   const payload = {...config,...endpointPayload,params};
-  addTrace('Token request to local relay', {method:'POST',url:relayPath,body:payload});
+  beginExchangeTrace({id,flow:requestFlow,endpoint:config.tokenEndpoint,url:relayPath,body:payload,parentId:config.traceFlowId});
+  let relayStatus = 0;
   try {
-    const response = await postJson(relayPath, payload);
+    const response = await postJson(relayPath, payload, {'X-Playground-Trace':'1','X-Playground-Execution':id});
+    relayStatus = response.status;
     const text = await response.text();
-    let body;
+    let body, provider;
     try { body = JSON.parse(text); } catch { body = {raw:text}; }
+    if (body?.playgroundTrace?.version === 1 && body.result) {
+      if (body.playgroundTrace.id !== id || body.result.status !== response.status) throw new Error('The relay trace did not match this request.');
+      provider = includeReturnedTokens(body.playgroundTrace.provider,body.result.body);
+      body = body.result.body;
+    }
+    // Older relays remain usable, but no IdP hop is inferred from their response.
     if (!body || typeof body !== 'object') body = {raw:body};
+    finishExchangeTrace(id,{status:response.status,body,provider,durationMs:performance.now()-started});
     setStatus(response.ok ? 'Token received' : 'Token request failed');
-    addTrace('Token response', {status:response.status,body});
     showTokenResult(response.status,body,requestFlow);
     if (response.ok && params.grant_type === 'authorization_code') {
       $('#callback').hidden = true;
@@ -31,7 +52,7 @@ export async function requestToken(config, params, relayPath = '/api/token', end
     }
   } catch (error) {
     setStatus('Token request failed');
-    addTrace('Token request failure', {error:error.message});
+    finishExchangeTrace(id,{status:relayStatus,error:error.message,durationMs:performance.now()-started});
     showTokenResult(0,{error:error.message},requestFlow);
   } finally { button.disabled = false; }
 }

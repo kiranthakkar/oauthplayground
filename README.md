@@ -11,7 +11,7 @@ OAuth Playground is a loopback-only developer utility for exercising OAuth and O
 - JWT-bearer ID-JAG token → Access token exchange.
 - Per-flow token responses: switching tabs shows only that tab's most recent response.
 - Local encoded-token copy and optional JWT payload/header decoding. Decoding does not verify signatures.
-- Session-only request trace with sensitive fields redacted by default.
+- Grouped execution traces with browser-to-relay and actual relay-to-IdP observations, redacted by default.
 - Encrypted saved connection profiles using OCI KMS through AgentSafe.
 
 ## Run locally
@@ -36,14 +36,16 @@ The app uses separate backend and frontend modules without a framework or build 
 | `backend/http/` | Existing API routes, response serialization and explicit public-asset allowlist. |
 | `backend/oauth/` | Provider discovery, grant/exchange request construction and client authentication. |
 | `backend/connections/` | AgentSafe storage, existing profile schema, migration and profile lifecycle. |
-| `backend/shared/` | HTTPS validation, timestamps, errors and provider token transport. |
+| `backend/shared/` | HTTPS validation, timestamps, errors, provider token transport and sanitized IdP observations. |
 | `frontend/index.html`, `frontend/styles/` | Existing page markup and styling. |
 | `frontend/js/` | Native JavaScript modules for startup, connections, flows, callbacks, token results and traces. |
 | `tests/` | Isolated HTTP/storage checks and a frontend harness that loads the real ES modules. |
 
+For a file-by-file explanation, request walkthroughs and the cleanup audit, see [FILE_GUIDE.md](FILE_GUIDE.md).
+
 Start the app with the same command above; do not open the HTML directly from disk. Only individually listed frontend assets are public. Add a new browser module to `backend/http/routes.py` when it needs to be served; backend modules, configuration, tests, docs and mockups remain inaccessible.
 
-The profile file format and encrypted keys are unchanged. Provider adapters, new storage models and provider-hop tracing remain later phases described in [ARCHITECTURE.md](ARCHITECTURE.md).
+The profile file format and encrypted keys are unchanged. Provider adapters and new storage models remain later phases described in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Workspace navigation
 
@@ -55,7 +57,7 @@ Each protocol workspace remembers its last selected flow while the page is open.
 
 The compact connection bar stays above the request form. **Edit connection** opens the shared editor; **Done** closes it without discarding edits or saving them. **New connection** resets the connection and opens the editor. Use **Save profile** to persist connection settings.
 
-Results appear below the request form. **Clear tokens** removes the active flow's response, without clearing another flow's result or revoking tokens. Expand **Execution trace** at the bottom to inspect the existing browser requests and local relay responses. The trace is still session-only, separately clearable and redacted by default; provider-hop tracing has not been added.
+Results appear below the request form. **Clear tokens** removes the active flow's response, without clearing another flow's result or revoking tokens. Expand **Execution trace** at the bottom to inspect a compact row for each attempt. IdP details come first; browser relay details and setup/navigation events stay collapsed until needed.
 
 ## Configure a connection
 
@@ -131,9 +133,45 @@ This writes the project-local KMS configuration to `.agentsafe/config`. The play
 - Use test credentials only.
 - Keep the server loopback-only.
 - The browser keeps pending PKCE state and request traces in session storage.
-- Traces redact secrets, tokens, authorization codes, PKCE verifiers, and nonces by default. The temporary **Show secrets** control overrides that redaction for the current browser session.
+- Traces redact tokens, authorization codes, assertions, PKCE verifiers and nonces by default. **Reveal tokens & codes** can reveal browser-side transient values and returned OAuth token fields for the current page. Client secrets, private keys and real Authorization headers stay masked.
 - Token responses are shown separately from traces so they can be copied or decoded locally.
 
+
+## Grouped execution trace
+
+Each token exchange has a unique execution ID connecting two observed hops:
+
+1. **Local relay → IdP:** the method, endpoint, final form parameters and relevant headers from the Python request after client authentication was applied; provider response status, selected headers, sanitized body and hop duration.
+2. **Browser → Local relay:** the JSON request, local response status and browser-observed round-trip duration. When no provider response exists, local error details appear here.
+
+The flow summary shows its local timestamp, flow name, provider hostname, outcome and browser round-trip duration. Expanding it reveals the IdP hop; request, response and browser details have their own disclosure controls. Expanded detail stays open when another request completes. The optional flow guide and setup/navigation events are collapsed to avoid clutter.
+
+Authorization redirects, callbacks and subsequent code exchanges stay under one sign-in attempt across the callback reload. Repeated code-exchange attempts are nested within that flow. A callback error or invalid state remains non-exchangeable. Other token requests each get their own flow row, including concurrent requests and requests completing after a workspace switch.
+
+Outcomes distinguish an IdP HTTP rejection, a provider connection/timeout failure, an unreadable provider response, local validation/storage failure before dispatch, and a browser-to-relay failure. If the browser loses the relay connection, the UI does not claim whether the IdP received the request. A legacy relay without observations remains usable and is labeled **IdP trace unavailable**.
+
+Token endpoints no longer silently follow redirects. The redirect status and sanitized Location header appear as the provider response, keeping additional requests and credential forwarding out of the exchange.
+
+### Retention and reveal
+
+Trace history stays in browser session storage, separate from profiles and token cards. It retains at most 100 flow/event entries, up to 20 exchanges within an authorization attempt, and 512 KiB of serialized session data. Large fields/details are explicitly truncated or omitted, and oldest entries are evicted when limits are reached.
+
+Persisted traces are always redacted, even if reveal is enabled. Legacy traces are redacted on load. Browser-side tokens/codes/verifiers may be revealed only while they remain in the current page's memory; reloading restores the redacted history. IdP request secrets/assertions and client authentication credentials always stay masked. Returned OAuth token fields may be revealed from the token response already available to the page; other IdP response details retain backend sanitization.
+
+**Copy trace** follows the current reveal setting. **Clear trace** removes history without revoking tokens or clearing token cards; an in-flight request does not recreate a cleared trace when it completes. **Clear tokens** remains scoped to the active flow's response and does not clear its trace.
+
+### Local API compatibility
+
+The UI opts into the trace envelope with `X-Playground-Trace: 1` and an `X-Playground-Execution` correlation ID. Token routes keep their HTTP status and return:
+
+```json
+{
+  "playgroundTrace": {"version": 1, "id": "execution-id", "provider": {}},
+  "result": {"status": 200, "body": {"access_token": "..."}}
+}
+```
+
+Trace metadata stays outside provider JSON, including when a provider uses similarly named fields. Callers without the opt-in header keep the original response-body shape. The frontend validates correlation before associating a traced result with its initiating request.
 
 ## Verification
 

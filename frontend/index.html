@@ -96,9 +96,10 @@
     <details id="traceDrawer">
       <summary><span class="trace-title">Execution trace <span class="hint" id="traceSummary">No requests yet</span></span><span class="pill" id="status" role="status" aria-live="polite">Ready</span></summary>
       <div class="trace-body">
-        <p class="hint">Browser requests and local relay responses. Retained in this browser tab’s session.</p>
-        <ol class="steps" id="steps"></ol>
-        <div class="trace-tools"><button type="button" class="secondary" id="copyTrace">Copy trace</button><button type="button" class="secondary" id="clearTrace">Clear trace</button><label class="check-label"><input type="checkbox" id="showSecrets"> Show secrets</label></div>
+        <p class="hint">One flow per attempt, with the actual IdP hop and browser relay details. Traces stay in this browser tab.</p>
+        <details class="trace-guide"><summary>Flow guide</summary><ol class="steps" id="steps"></ol></details>
+        <div class="trace-tools"><button type="button" class="secondary" id="copyTrace">Copy trace</button><button type="button" class="secondary" id="clearTrace">Clear trace</button><label class="check-label" title="Reveal browser-side tokens, codes and PKCE values for this page. Credentials and IdP request secrets always stay masked."><input type="checkbox" id="showSecrets"> Reveal tokens &amp; codes</label></div>
+        <p class="hint trace-policy">Session-only. Credentials stay masked; revealed values are not saved.</p>
         <div class="trace" id="trace"></div>
       </div>
     </details>

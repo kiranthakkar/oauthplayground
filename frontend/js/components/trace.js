@@ -2,24 +2,161 @@ import {$, esc} from '../dom.js';
 import {readSession} from '../session.js';
 import {redact} from '../security/redaction.js';
 
-let trace = readSession('oauth-playground-trace', []);
+const storageKey = 'oauth-playground-trace';
+const maxEntries = 100, maxExchanges = 20, maxEntryChars = 64000, maxSessionBytes = 512 * 1024;
+const flowLabels = {oidc:'OpenID Connect',twoleg:'Client Credentials',threeleg:'Authorization Code',idjag:'ID token → ID-JAG',jagaccess:'ID-JAG → Access token'};
+const saved = readSession(storageKey, []);
+let trace = Array.isArray(saved) ? saved.filter(entry => entry && typeof entry === 'object' && (entry.type !== 'flow' || (typeof entry.id === 'string' && Array.isArray(entry.exchanges) && entry.exchanges.every(exchange => exchange && typeof exchange === 'object')))).slice(-maxEntries).map(entry => redact(entry, '', false)) : [];
 
+function bounded(value, depth = 0) {
+  if (depth > 12) return '[truncated]';
+  if (typeof value === 'string') return value.length > 12000 ? value.slice(0,12000) + '… [truncated]' : value;
+  if (Array.isArray(value)) return value.slice(-100).map(item => bounded(item, depth + 1));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).slice(0,100).map(([key,item]) => [key,bounded(item,depth + 1)]));
+  return value;
+}
+function limitEntry(entry) {
+  let result = bounded(redact(entry, '', true));
+  if (JSON.stringify(result).length > maxEntryChars) {
+    if (result.type === 'flow') {
+      if (result.frontChannel) result.frontChannel = {note:'Authorization detail omitted: trace size limit.'};
+      for (const exchange of result.exchanges || []) {
+        if (exchange.browser?.request) exchange.browser.request.body = '[omitted: trace size limit]';
+        if (exchange.browser?.response) exchange.browser.response.body = '[omitted: trace size limit]';
+        if (exchange.provider?.request) exchange.provider.request.parameters = '[omitted: trace size limit]';
+        if (exchange.provider?.response) exchange.provider.response.body = '[omitted: trace size limit]';
+      }
+    } else result.data = '[omitted: trace size limit]';
+  }
+  return result;
+}
+function persist() {
+  trace = trace.slice(-maxEntries).map(limitEntry);
+  // Transient values can be revealed in this page's memory, never restored
+  // from a trace persisted while the reveal control happened to be enabled.
+  let stored = JSON.stringify(redact(trace, '', false));
+  while (trace.length && new TextEncoder().encode(stored).byteLength > maxSessionBytes) {
+    trace.shift();
+    stored = JSON.stringify(redact(trace, '', false));
+  }
+  try { sessionStorage.setItem(storageKey, stored); } catch { /* Storage may be disabled or full. */ }
+}
+function changed() { persist(); renderTrace(); }
+function createFlow(id, flow, endpoint = '') {
+  const entry = {type:'flow',id,flow,endpoint,at:new Date().toISOString(),exchanges:[]};
+  trace.push(entry);
+  return entry;
+}
+function findFlow(id) { return trace.find(entry => entry.type === 'flow' && entry.id === id); }
+
+export function beginAuthorizationTrace(flow, endpoint, request) {
+  const id = crypto.randomUUID();
+  const entry = createFlow(id, flow, endpoint);
+  entry.frontChannel = {request};
+  changed();
+  return id;
+}
+export function recordAuthorizationCallback(id, flow, callback) {
+  const entry = findFlow(id) || createFlow(crypto.randomUUID(), flow);
+  entry.frontChannel = {...entry.frontChannel, callback};
+  changed();
+  return entry.id;
+}
+export function beginExchangeTrace({id,flow,endpoint,url,body,parentId}) {
+  const entry = findFlow(parentId) || createFlow(id,flow,endpoint);
+  entry.exchanges.push({id,at:new Date().toISOString(),outcome:'pending',browser:{request:{method:'POST',url,body}},provider:null});
+  entry.exchanges = entry.exchanges.slice(-maxExchanges);
+  changed();
+}
+export function finishExchangeTrace(id, {status,body,provider,durationMs,error}) {
+  const entry = trace.find(item => item.type === 'flow' && item.exchanges?.some(exchange => exchange.id === id));
+  if (!entry) return; // Clear trace, eviction or a reload must not resurrect a request.
+  const exchange = entry.exchanges.find(item => item.id === id);
+  exchange.browser.durationMs = durationMs;
+  exchange.browser.response = status ? {status} : null;
+  exchange.provider = provider || null;
+  exchange.outcome = error ? 'relay_error' : provider?.outcome || 'unobserved';
+  if (error) exchange.browser.error = error;
+  // IdP response detail comes from the backend's sanitized observation. Keep
+  // the browser result here only when that hop was not observed/not dispatched.
+  if (exchange.browser.response && !provider?.response) exchange.browser.response.body = body;
+  if (provider?.request?.url) entry.endpoint = provider.request.url;
+  changed();
+}
+
+function pre(value) { return '<pre>' + esc(JSON.stringify(redact(value), null, 2)) + '</pre>'; }
+function ms(value) { return Number.isFinite(value) ? (value < 1 ? '<1 ms' : Math.round(value) + ' ms') : ''; }
+function host(url) { try { return new URL(url).host; } catch { return 'Provider not set'; } }
+function outcome(exchange) {
+  if (!exchange) return '';
+  const provider = exchange.provider;
+  if (exchange.outcome === 'success') return 'HTTP ' + (provider.response?.status ?? '?');
+  if (exchange.outcome === 'http_error') return 'IdP HTTP ' + (provider.response?.status ?? '?');
+  return {pending:'In progress',not_sent:'IdP not contacted',network_error:'IdP connection failed',invalid_response:'Unreadable IdP response',relay_error:'Relay connection failed',unobserved:'IdP trace unavailable'}[exchange.outcome] || 'Trace unavailable';
+}
+function groupOutcome(entry, latest) {
+  if (latest) return outcome(latest);
+  const callback = entry.frontChannel?.callback;
+  if (callback) return !callback.stateValid ? 'Callback rejected' : callback.parameters?.error ? 'Authorization denied' : 'Callback received';
+  return 'Waiting for callback';
+}
 export function renderTrace() {
-  $('#traceSummary').textContent = trace.length ? trace.length + (trace.length === 1 ? ' event' : ' events') : 'No requests yet';
-  $('#trace').innerHTML = trace.length ? trace.map((entry,index) => '<details class="trace-entry" ' + (index === trace.length - 1 ? 'open' : '') + '><summary>' + esc(entry.at.slice(11,19)) + ' · ' + esc(entry.kind) + '</summary><pre>' + esc(JSON.stringify(redact(entry.data), null, 2)) + '</pre></details>').join('') : '<p class="empty">No requests yet.</p>';
+  const root = $('#trace');
+  const open = new Set([...root.querySelectorAll('details[data-trace-key][open]')].map(el => el.getAttribute('data-trace-key')));
+  function details(key, label, content, className='trace-detail') {
+    return '<details class="' + className + '" data-trace-key="' + esc(key) + '" ' + (open.has(key) ? 'open' : '') + '><summary>' + label + '</summary>' + content + '</details>';
+  }
+  function renderExchange(exchange, key, numbered) {
+    const provider = exchange.provider;
+    let primary;
+    if (provider?.request) {
+      const request = provider.request;
+      primary = '<section class="trace-hop"><div class="trace-hop-heading"><strong>Local relay → IdP</strong><span>' + esc(ms(provider.durationMs)) + '</span></div>' +
+        '<p class="trace-endpoint">' + esc(request.method + ' ' + request.url) + '</p>' +
+        '<p class="hint">Client authentication: ' + esc({basic:'HTTP Basic',body:'Request body',none:'None (public client)'}[provider.authentication] || 'Unspecified') + '</p>' +
+        details(key + ':provider-request','Request',pre(request)) +
+        (provider.response ? details(key + ':provider-response','Response · HTTP ' + esc(provider.response.status),pre(provider.response)) : '') +
+        (provider.error ? '<p class="trace-note">' + esc(provider.error.message) + '</p>' : '') + '</section>';
+    } else {
+      primary = '<p class="trace-note">' + esc(exchange.outcome === 'not_sent' ? 'Local validation or storage stopped this request. No IdP request was sent.' : exchange.outcome === 'pending' ? 'Waiting for the local relay and IdP observations.' : exchange.outcome === 'relay_error' ? 'The browser could not obtain a relay response. Whether an IdP request was sent is unknown.' : 'This relay response did not include an IdP observation. Only the browser hop is available.') + '</p>';
+    }
+    const browser = details(key + ':browser','Browser → Local relay <span class="hint">' + esc(ms(exchange.browser?.durationMs)) + '</span>',pre(exchange.browser));
+    const content = primary + browser;
+    return numbered ? details(key,'Token exchange ' + numbered + ' · ' + esc(outcome(exchange)),content,'trace-attempt') : content;
+  }
+  function renderFlow(entry) {
+    const exchanges = Array.isArray(entry.exchanges) ? entry.exchanges : [];
+    const latest = exchanges.at(-1);
+    const label = flowLabels[entry.flow] || 'Token exchange';
+    const timing = ms(latest?.browser?.durationMs);
+    const at = new Date(entry.at);
+    const time = Number.isNaN(at.getTime()) ? '' : at.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'});
+    const summary = '<span class="trace-flow-label"><span class="trace-time">' + esc(time) + '</span> ' + esc(label) + '<span class="trace-host">' + esc(host(entry.endpoint)) + '</span></span><span class="trace-flow-status">' + esc(groupOutcome(entry,latest)) + (timing ? ' · ' + esc(timing) : '') + '</span>';
+    let content = '';
+    if (entry.frontChannel) content += details(entry.id + ':front','Authorization redirect & callback',pre(entry.frontChannel));
+    content += exchanges.map((exchange,index) => renderExchange(exchange,entry.id + ':' + exchange.id,exchanges.length > 1 ? index + 1 : 0)).join('');
+    return details(entry.id,summary,'<div class="trace-flow-body">' + content + '</div>','trace-entry trace-flow');
+  }
+  const flows = trace.filter(entry => entry.type === 'flow');
+  const events = trace.filter(entry => entry.type !== 'flow');
+  const parts = [];
+  if (flows.length) parts.push(flows.map(renderFlow).join(''));
+  if (events.length) parts.push(details('context','Setup & navigation · ' + events.length + (events.length === 1 ? ' event' : ' events'),events.map((entry,index) => details('event:' + index,esc(String(entry.at || '').slice(11,19) + ' · ' + (entry.kind || 'Event')),pre(entry.data),'trace-entry')).join(''),'trace-context'));
+  $('#traceSummary').textContent = flows.length ? flows.length + (flows.length === 1 ? ' flow' : ' flows') : events.length ? events.length + (events.length === 1 ? ' event' : ' events') : 'No requests yet';
+  root.innerHTML = parts.join('') || '<p class="empty">No requests yet.</p>';
 }
 export function addTrace(kind, data) {
-  trace.push({at: new Date().toISOString(), kind, data});
-  try { sessionStorage.setItem('oauth-playground-trace', JSON.stringify(trace)); } catch {}
-  renderTrace();
+  trace.push({at:new Date().toISOString(),kind,data});
+  changed();
 }
-
 export function copyTrace() {
   return navigator.clipboard.writeText(JSON.stringify(redact(trace),null,2));
 }
-
 export function clearTrace() {
   trace = [];
-  sessionStorage.removeItem('oauth-playground-trace');
+  sessionStorage.removeItem(storageKey);
   renderTrace();
 }
+
+// Upgrade/redact legacy session entries before rendering or saving any new work.
+persist();
