@@ -3,6 +3,7 @@ PUBLIC_ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/styles/app.css": ("styles/app.css", "text/css; charset=utf-8"),
+    "/js/exchanges.js": ("js/exchanges.js", "text/javascript; charset=utf-8"),
     "/js/main.js": ("js/main.js", "text/javascript; charset=utf-8"),
     "/js/app.js": ("js/app.js", "text/javascript; charset=utf-8"),
     "/js/api.js": ("js/api.js", "text/javascript; charset=utf-8"),

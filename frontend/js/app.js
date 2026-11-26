@@ -1,3 +1,4 @@
+import {bindExchanges, useIdJagInNextExchange, usePlaygroundIdToken} from './exchanges.js';
 // Application wiring only; modules own connection, flow and response behavior.
 import {$, $$, setStatus} from './dom.js';
 import {state} from './state.js';
@@ -9,11 +10,14 @@ import {requestToken} from './playground/requests.js';
 import {bindApiTester} from './components/api-tester.js';
 import {bindDeviceAuthorization, clearDeviceAuthorization} from './playground/device.js';
 import {refreshAccessToken} from './playground/refresh.js';
-import {bindRefreshAction, bindTokenLifecycle, renderTokenResult, tokenResultsByFlow} from './components/tokens.js';
+import {bindIdTokenHandoff, bindIdJagHandoff, bindRefreshAction, bindTokenLifecycle, renderTokenResult, tokenResultsByFlow} from './components/tokens.js';
 import {addTrace, renderTrace, copyTrace, clearTrace} from './components/trace.js';
 
 export function bindControls() {
   bindConnections(renderAuthorizationWarning);
+  bindExchanges();
+  bindIdJagHandoff(useIdJagInNextExchange);
+  bindIdTokenHandoff(usePlaygroundIdToken);
   bindRefreshAction(refreshAccessToken);
   bindTokenLifecycle(flow => { if (flow === 'device') clearDeviceAuthorization(); });
   bindDeviceAuthorization();
@@ -32,22 +36,6 @@ export function bindControls() {
     if (error) return reportError(error);
     const config = fields();
     requestToken(config,{grant_type:'client_credentials',scope:config.scopes});
-  };
-  $('#exchangeIdJag').onclick = () => {
-    const error = connectionError();
-    if (error) return reportError(error);
-    const idToken = value('idToken');
-    if (!idToken) return reportError('An ID token is required.');
-    const config = fields();
-    requestToken(config,{},'/api/id-token-to-id-jag',{idToken,scope:config.scopes,resource:value('resource')});
-  };
-  $('#exchangeJagAccess').onclick = () => {
-    const error = connectionError();
-    if (error) return reportError(error);
-    const idJagToken = value('idJagToken');
-    if (!idJagToken) return reportError('An ID-JAG token is required.');
-    const config = fields();
-    requestToken(config,{},'/api/id-jag-to-access-token',{idJagToken,scope:config.scopes});
   };
   $('#showBrowserRelay').onchange = () => renderTrace();
   $('#showSecrets').onchange = () => { renderTrace(); renderTokenResult(); };

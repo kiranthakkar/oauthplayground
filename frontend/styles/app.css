@@ -210,3 +210,7 @@ input[type="checkbox"] { display: inline-block; width: 16px; height: 16px; margi
 .device-instructions a { color: var(--accent); overflow-wrap: anywhere; }
 .device-user-code { font-size: 24px; letter-spacing: .1em; white-space: pre-wrap; overflow-wrap: anywhere; }
 .device-instructions .section-heading { margin: 16px 0; }
+
+.exchange-connections { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.exchange-connections .connection-bar { grid-template-columns:minmax(0,1fr); align-content:start; }
+@media(max-width:760px) { .exchange-connections { grid-template-columns:1fr; } }

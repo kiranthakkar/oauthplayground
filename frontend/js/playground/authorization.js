@@ -2,7 +2,7 @@ import {$, setStatus} from '../dom.js';
 import {state} from '../state.js';
 import {readSession} from '../session.js';
 import {random, challenge} from '../security/pkce.js';
-import {connectionError, reportError, restorePendingConnection, renderConnectionMode} from '../connections.js';
+import {connectionError, reportError, restorePendingConnection, renderConnectionMode, switchConnectionContext} from '../connections.js';
 import {fields, selectFlow, renderFlowGuide} from './flows.js';
 import {normalizePendingAuthorization, restoreAuthorizationOptions} from './authorization-options.js';
 import {requestToken} from './requests.js';
@@ -63,6 +63,7 @@ export function handleCallback() {
     $('#callback').hidden = false;
     const valid = Boolean(pending && query.get('state') === pending.state);
     if (pending) {
+      switchConnectionContext('playground');
       restorePendingConnection(pending);
       restoreAuthorizationOptions(pending);
       selectFlow('authcode');

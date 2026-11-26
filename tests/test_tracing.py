@@ -96,7 +96,7 @@ class TokenTraceTests(RelayTestCase):
     def test_each_grant_observes_its_final_parameters_and_masks_assertions(self):
         cases = [
             ("/api/token", {"params": {"grant_type": "authorization_code", "code": "private-code", "code_verifier": "private-verifier"}}, "code"),
-            ("/api/id-token-to-id-jag", {"idToken": "private-id-token", "scope": "read", "resource": "https://resource.example"}, "subject_token"),
+            ("/api/id-token-to-id-jag", {"idToken": "private-id-token", "audience": "https://target.example", "scope": "read", "resource": "https://resource.example"}, "subject_token"),
             ("/api/id-jag-to-access-token", {"idJagToken": "private-jag-token", "scope": "read"}, "assertion"),
         ]
         for path, values, private_key in cases:
@@ -104,6 +104,8 @@ class TokenTraceTests(RelayTestCase):
                 status, envelope = self.traced(values, path=path)
             self.assertEqual(status, 200)
             trace = envelope["playgroundTrace"]
+            if path == "/api/id-token-to-id-jag":
+                self.assertEqual(trace["provider"]["request"]["parameters"]["audience"], "https://target.example")
             self.assertEqual(trace["provider"]["request"]["parameters"][private_key], "[redacted]")
             for private in ("private-code", "private-verifier", "private-id-token", "private-jag-token", "synthetic-secret"):
                 self.assertNotIn(private, json.dumps(trace))

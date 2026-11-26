@@ -7,6 +7,101 @@ export const connectionKeys = ['connectionMode', 'metadataUrl', 'issuer', 'autho
 export let profiles = [], activeProfile = '', loadedMetadataUrl = '', metadataCandidate = null;
 let discoveryRequest = 0, discoveryLoadedAt = '';
 let onConnectionChange = () => {};
+export let connectionContext = 'playground';
+const connectionDrafts = {};
+let onContextsChange = () => {};
+export function bindConnectionContexts(callback) { onContextsChange = callback; }
+function captureConnection() {
+  return {fields:connectionFields(), loadedMetadataUrl, discoveryLoadedAt,
+    name:$('#profileName').value, secretHint:$('[data-connection="clientSecret"]').placeholder,
+    status:$('#connectionStatus').textContent, discoveryStatus:$('#discoveryStatus').textContent,
+    open:!$('#connection').hidden};
+}
+export function contextConnection(context) {
+  return context === connectionContext ? connectionFields() : {...(connectionDrafts[context]?.fields || {})};
+}
+function hasConnectionSettings(fields) {
+  return Boolean(fields.profileId || fields.metadataUrl || fields.issuer || fields.tokenEndpoint ||
+    fields.authorizationEndpoint || fields.deviceAuthorizationEndpoint || fields.clientId || fields.clientSecret ||
+    fields.connectionMode === 'manual' || (fields.clientAuth && fields.clientAuth !== 'basic') || (fields.redirectUri && fields.redirectUri !== location.origin + '/'));
+}
+export function preparePlaygroundFromSource() {
+  const source = connectionContext === 'source' ? captureConnection() : connectionDrafts.source;
+  if (!source || !hasConnectionSettings(source.fields)) {
+    switchConnectionContext('source');
+    reportError('Choose or configure a Source connection before getting an ID token via Playground.');
+    return false;
+  }
+  const existing = connectionContext === 'playground' ? captureConnection() : connectionDrafts.playground;
+  const differs = [...connectionKeys,'profileId'].some(key => (existing?.fields[key] || '') !== (source.fields[key] || '')) ||
+    (existing?.name || '') !== (source.name || '');
+  if (existing && (hasConnectionSettings(existing.fields) || existing.name) && differs &&
+      !confirm('Replace existing Playground connection settings, including unsaved edits, with the Source connection? Target and exchange inputs will stay unchanged.')) return false;
+  // Keep the actual discovery-validation state: an edited metadata URL is not a loaded snapshot.
+  connectionDrafts.playground = {...source,fields:{...source.fields},open:false,
+    status:'Source connection copied for OIDC sign-in. Review settings before starting; no profile was saved.'};
+  return true;
+}
+// Only allowlisted connection fields cross from an issuing-result snapshot.
+export function prepareSourceConnection(connection) {
+  const fields = Object.fromEntries(connectionKeys.map(key => [key,connection[key] || '']));
+  fields.profileId = connection.profileId || '';
+  const current = contextConnection('source');
+  const hasSettings = hasConnectionSettings(current);
+  const differs = [...connectionKeys,'profileId'].some(key => (current[key] || '') !== (fields[key] || ''));
+  if (hasSettings && differs && !confirm('Replace existing Source connection settings, including unsaved edits, with the connection that issued this ID token? Target settings will stay unchanged.')) return false;
+  if (connectionContext === 'source') {
+    // The Playground action normally runs in its own context; keep this helper safe for direct callers.
+    switchConnectionContext('playground');
+  }
+  const profile = profiles.find(item => item.id === fields.profileId);
+  connectionDrafts.source = {fields,
+    loadedMetadataUrl:fields.connectionMode === 'discovery' && fields.discoveryLoadedAt ? fields.metadataUrl : '',
+    discoveryLoadedAt:fields.discoveryLoadedAt,
+    name:profile?.name || '',
+    secretHint:fields.profileId && !fields.clientSecret ? 'Saved securely — leave blank to reuse' : 'Optional for public clients',
+    status:'Issuing connection copied from Playground. Review before exchanging; no profile was saved.',
+    discoveryStatus:'Using the issuing connection snapshot. Refresh only when needed.',open:false};
+  return true;
+}
+export function switchConnectionContext(context) {
+  if (context === connectionContext) return;
+  connectionDrafts[connectionContext] = captureConnection();
+  invalidateDiscovery();
+  connectionContext = context;
+  const draft = connectionDrafts[context];
+  resetConnection();
+  if (draft) {
+    for (const key of connectionKeys) setConnectionValue(key,draft.fields[key]);
+    activeProfile = draft.fields.profileId || '';
+    loadedMetadataUrl = draft.loadedMetadataUrl;
+    discoveryLoadedAt = draft.discoveryLoadedAt;
+    $('#profileName').value = draft.name;
+    $('[data-connection="clientSecret"]').placeholder = draft.secretHint;
+    $('#connectionStatus').textContent = draft.status;
+    $('#discoveryStatus').textContent = draft.discoveryStatus;
+  }
+  renderProfiles();
+  $('#deleteProfile').disabled = !activeProfile;
+  setConnectionEditorOpen(Boolean(draft?.open));
+  renderConnectionMode();
+}
+export function renderConnectionContexts() {
+  const exchanges = state.workspace === 'exchanges';
+  $('#exchangeConnections').hidden = !exchanges;
+  $('#playgroundConnectionBar').hidden = exchanges;
+  const role = connectionContext === 'playground' ? '' : connectionContext === 'source' ? 'Source · ' : 'Target · ';
+  $('#connectionHeading').textContent = role + 'Connection settings';
+  for (const context of ['source','target']) {
+    const select = $('#' + context + 'Profile'), config = contextConnection(context);
+    select.replaceChildren(new Option('New / unsaved connection',''));
+    for (const profile of profiles) select.add(new Option(profile.name,profile.id));
+    select.value = config.profileId || '';
+    const profile = profiles.find(item => item.id === config.profileId);
+    $('#' + context + 'Summary').textContent = (profile?.name || 'Unsaved connection') + ' · ' + (config.tokenEndpoint || 'Token endpoint not set');
+  }
+  onContextsChange();
+}
 
 export function connectionValue(key) { return $('[data-connection="' + key + '"]')?.value.trim() || ''; }
 export function setConnectionValue(key, value) { const input = $('[data-connection="' + key + '"]'); if (input) input.value = value || ''; }
@@ -15,7 +110,9 @@ export function connectionFields() {
 }
 export function setConnectionEditorOpen(open) {
   $('#connection').hidden = !open;
-  $('#editConnection').setAttribute('aria-expanded', String(open));
+  $('#editConnection').setAttribute('aria-expanded', String(open && connectionContext === 'playground'));
+  $('#editSource').setAttribute('aria-expanded', String(open && connectionContext === 'source'));
+  $('#editTarget').setAttribute('aria-expanded', String(open && connectionContext === 'target'));
 }
 
 export function renderConnectionSummary() {
@@ -27,6 +124,7 @@ export function renderConnectionSummary() {
     : (provider || 'Provider not set') + ' · ' + (clientId || 'Client ID not set') + ' · ' +
       (connectionValue('connectionMode') === 'manual' ? 'Manual endpoints' : 'Discovery');
   onConnectionChange();
+  renderConnectionContexts();
 }
 
 export function connectionError(needsAuthorization = false) {
@@ -118,6 +216,7 @@ export function renderProfiles() {
   select.replaceChildren(new Option('New / unsaved connection', ''));
   for (const profile of profiles) select.add(new Option(profile.name, profile.id));
   select.value = activeProfile;
+  renderConnectionContexts();
 }
 export async function loadProfiles() {
   const response = await fetch('/api/profiles');
@@ -193,10 +292,22 @@ export function restorePendingConnection(pending) {
 
 export function bindConnections(onChange = () => {}) {
   onConnectionChange = onChange;
+  for (const context of ['source','target']) {
+    $('#' + context + 'Profile').onchange = event => {
+      const id = event.target.value;
+      switchConnectionContext(context);
+      const profile = profiles.find(item => item.id === id);
+      if (profile) applyProfile(profile); else resetConnection();
+    };
+    $('#edit' + (context === 'source' ? 'Source' : 'Target')).onclick = () => {
+      switchConnectionContext(context);
+      setConnectionEditorOpen(true);
+    };
+  }
   $('#editConnection').onclick = () => setConnectionEditorOpen($('#connection').hidden);
   $('#closeConnection').onclick = () => {
     setConnectionEditorOpen(false);
-    $('#editConnection').focus();
+    $(connectionContext === 'playground' ? '#editConnection' : connectionContext === 'source' ? '#editSource' : '#editTarget').focus();
   };
   $('#loadMetadata').onclick = loadMetadata;
   $('#applyMetadata').onclick = () => { if (metadataCandidate) applyDiscovery(metadataCandidate); };
@@ -234,6 +345,7 @@ export function bindConnections(onChange = () => {}) {
     if (!name) return reportError('Enter a profile name before saving.');
     const {profileId, ...config} = connectionFields();
     const payload = {...config,id:activeProfile || crypto.randomUUID(),name};
+    const savingContext = connectionContext, savingRevision = discoveryRequest;
     $('#saveProfile').disabled = true;
     try {
       const response = await postJson('/api/profiles', payload);
@@ -241,6 +353,7 @@ export function bindConnections(onChange = () => {}) {
       if (!response.ok) throw new Error(saved.error || 'Could not save profile.');
       profiles = profiles.filter(profile => profile.id !== saved.id).concat(saved);
       renderProfiles();
+      if (connectionContext !== savingContext || discoveryRequest !== savingRevision) return;
       applyProfile(saved);
       $('#connectionStatus').textContent = 'Profile saved. Client secret remains on the server.';
       addTrace('Profile saved',{id:saved.id,name:saved.name});
@@ -249,12 +362,21 @@ export function bindConnections(onChange = () => {}) {
   };
   $('#deleteProfile').onclick = async () => {
     if (!activeProfile || !confirm('Delete profile “' + $('#profileName').value + '”?')) return;
+    const deletingId = activeProfile, deletingContext = connectionContext, deletingRevision = discoveryRequest;
     try {
-      const response = await fetch('/api/profiles/' + encodeURIComponent(activeProfile), {method:'DELETE'});
+      const response = await fetch('/api/profiles/' + encodeURIComponent(deletingId), {method:'DELETE'});
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Could not delete profile.');
-      profiles = profiles.filter(profile => profile.id !== activeProfile);
-      resetConnection();
+      profiles = profiles.filter(profile => profile.id !== deletingId);
+      for (const draft of Object.values(connectionDrafts)) {
+        if (draft.fields.profileId === deletingId) {
+          draft.fields.profileId = '';
+          draft.fields.clientSecret = '';
+          draft.secretHint = 'Optional for public clients';
+          draft.status = 'Profile deleted. Enter credentials to use this unsaved connection.';
+        }
+      }
+      if (connectionContext === deletingContext && discoveryRequest === deletingRevision) resetConnection();
       renderProfiles();
       addTrace('Profile deleted',{id:data.deleted});
     } catch (error) { reportError(error.message); }

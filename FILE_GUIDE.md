@@ -101,7 +101,8 @@ Keep these markers as part of the chosen package structure.
 
 | File | Purpose |
 | --- | --- |
-| `frontend/js/connections.js` | Owns the shared connection fields and editor, profile selection/save/delete, discovery loading/review, stale-response protection, applicability rules and compact connection summary. |
+| `frontend/js/exchanges.js` | Wires source/target exchange requests, audience suggestions, Source-to-Playground OIDC preparation, Playground ID-token and ID-JAG handoffs, and local pasted-token decoding; independent of provider administration. |
+| `frontend/js/connections.js` | Owns independent Playground/source/target connection drafts through one context-labelled editor, profile selection/save/delete, discovery loading/review, stale-response protection, applicability rules and compact connection summary. |
 | `frontend/js/api.js` | Sends JSON POST requests to the local API and supports optional headers such as trace version/correlation. Callers handle response parsing and operation-specific errors. |
 | `frontend/js/dom.js` | Shared element-selection, HTML-escaping and status-display helpers. |
 | `frontend/js/session.js` | Reads JSON values from browser session storage with a fallback for absent/invalid data. |

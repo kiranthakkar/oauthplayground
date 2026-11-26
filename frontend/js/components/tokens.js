@@ -6,7 +6,13 @@ import {redact} from '../security/redaction.js';
 
 export let latestTokenResult = null;
 export const tokenResultsByFlow = {};
-let onRefresh = () => {}, onClearTokens = () => {};
+let onRefresh = () => {}, onClearTokens = () => {}, onIdJagHandoff = () => {}, onIdTokenHandoff = () => {};
+export function bindIdTokenHandoff(action) { onIdTokenHandoff = action; }
+export function idTokenHandoffResult() {
+  const result = latestTokenResult;
+  return result && ['authcode','device'].includes(result.flow) && (result.flow !== 'authcode' || result.protocol === 'oidc') && result.status >= 200 && result.status < 300 && !result.body.error && typeof result.body.id_token === 'string' && result.body.id_token.trim() && result.connection?.tokenEndpoint && result.connection?.clientId ? result : null;
+}
+export function bindIdJagHandoff(action) { onIdJagHandoff = action; }
 export function bindTokenLifecycle(onClear) { onClearTokens = onClear; }
 export function bindRefreshAction(action) { onRefresh = action; }
 const tokenView = {idToken: 'encoded', accessToken: 'encoded'};
@@ -25,12 +31,13 @@ export function tokenResultPanel() {
   panel.className = 'token-result';
   panel.setAttribute('aria-label', 'Token exchange response');
   panel.innerHTML = `<div class="section-heading"><h2>Token exchange response</h2><button type="button" class="secondary" id="clearTokens" title="Clear this flow’s displayed response. Does not revoke tokens or clear the request trace.">Clear tokens</button></div>
-    <p class="sub" id="tokenResultStatus"></p>
+    <p class="sub" id="tokenResultStatus"></p><div class="row" id="idJagHandoff" hidden><button type="button" class="secondary" id="useInNextExchange">Use in next exchange →</button></div>
     <div class="fields token-cards">
       <section class="token-card" id="idTokenCard">
         <div class="section-heading"><h3>ID token</h3><button type="button" class="secondary" id="copyIdToken">Copy encoded token</button></div>
         <label class="check-label"><input type="checkbox" id="decodeIdToken"> Show decoded token</label>
         <pre class="token-value" id="idTokenValue"></pre>
+        <div class="row" id="idTokenHandoff" hidden><button type="button" class="secondary" id="useForIdJag">Use for ID-JAG exchange →</button></div>
       </section>
       <section class="token-card">
         <div class="section-heading"><h3 id="accessTokenLabel">Access token</h3><button type="button" class="secondary" id="copyAccessToken">Copy encoded token</button></div>
@@ -59,6 +66,8 @@ export function tokenResultPanel() {
     renderTokenResult();
   };
   panel.querySelector('#refreshAccessToken').onclick = () => onRefresh();
+  panel.querySelector('#useForIdJag').onclick = () => onIdTokenHandoff();
+  panel.querySelector('#useInNextExchange').onclick = () => onIdJagHandoff();
   panel.querySelector('#clearTokens').onclick = clearTokenResult;
   return panel;
 }
@@ -102,6 +111,8 @@ export function renderTokenResult() {
   }
   const {status, body} = latestTokenResult, panel = tokenResultPanel();
   panel.hidden = false;
+  panel.querySelector('#idTokenHandoff').hidden = !idTokenHandoffResult();
+  panel.querySelector('#idJagHandoff').hidden = !(state.flow === 'idjag' && status >= 200 && status < 300 && !body.error && !latestTokenResult.refreshed && typeof body.access_token === 'string' && body.access_token && (!body.issued_token_type || body.issued_token_type === 'urn:ietf:params:oauth:token-type:id-jag'));
   const layout = {...tokenResponseLayout[state.flow]};
   if (state.flow === 'authcode') layout.showIdToken = latestTokenResult.protocol === 'oidc';
   panel.querySelector('#tokenResultStatus').textContent = `HTTP ${status}` + (state.flow === 'authcode' ? (latestTokenResult.refreshed ? ' · Refresh response · Original authorization: ' : ' · Last request: ') + (latestTokenResult.protocol === 'oidc' ? 'OpenID Connect' : 'OAuth 2.0') + ' · PKCE ' + (latestTokenResult.pkce ? 'on (S256)' : 'off') : '');

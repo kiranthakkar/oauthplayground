@@ -1,7 +1,7 @@
 import {$, $$, setStatus} from '../dom.js';
 import {state} from '../state.js';
 import {flowWorkspaces, renderWorkspace} from '../workspace.js';
-import {connectionFields, renderConnectionApplicability} from '../connections.js';
+import {connectionFields, renderConnectionApplicability, switchConnectionContext} from '../connections.js';
 import {renderTokenResult} from '../components/tokens.js';
 import {authorizationOptions} from './authorization-options.js';
 
@@ -9,7 +9,7 @@ export const steps = {
   authcode: [['Prepare', 'Choose OAuth or OIDC and PKCE settings.'], ['Redirect', 'Sign in with the selected provider.'], ['Callback', 'Validate state and capture the code.'], ['Exchange', 'Relay the code to the token endpoint.']],
   device: [['Request code', 'Request a device code from the selected provider.'], ['Verify', 'Open the verification page and enter the user code.'], ['Poll', 'Wait for approval while respecting the provider interval.'], ['Inspect', 'Review returned tokens, refresh or test an API.']],
   twoleg: [['Prepare', 'Use the shared client connection and these scopes.'], ['Exchange', 'Relay the Client Credentials request.'], ['Inspect', 'Review the access token.']],
-  idjag: [['Prepare', 'Provide an ID token and exchange parameters.'], ['Exchange', 'Use the shared connection for token exchange.'], ['Inspect', 'Review the ID-JAG token.']],
+  idjag: [['Prepare', 'Provide an ID token and exchange parameters.'], ['Exchange', 'Use the source connection for token exchange.'], ['Inspect', 'Review the ID-JAG token.']],
   jagaccess: [['Prepare', 'Select the target connection and provide an ID-JAG token.'], ['Exchange', 'Relay the JWT bearer request.'], ['Inspect', 'Review the access token.']]
 };
 export function value(key) { return $('#' + state.flow + ' [data-key="' + key + '"]')?.value.trim() || ''; }
@@ -31,6 +31,7 @@ export function selectFlow(key) {
   state.flow = key;
   state.workspace = flowWorkspaces[key];
   state.flowByWorkspace[state.workspace] = key;
+  switchConnectionContext(key === 'idjag' ? 'source' : key === 'jagaccess' ? 'target' : 'playground');
   renderWorkspace();
   renderConnectionApplicability();
   $$('[data-flow]').forEach(button => {

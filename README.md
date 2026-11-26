@@ -52,10 +52,10 @@ The profile file format and encrypted keys are unchanged. Provider adapters and 
 ## Workspace navigation
 
 - **Playground** contains Authorization Code, Device Authorization and Client Credentials. Authorization Code has OAuth/OIDC and PKCE controls; each grant keeps its own inputs/results.
-- **Token Exchanges** contains ID token to ID-JAG and ID-JAG to access token. Select the connection for the current exchange step; provider support and trust configuration are still required.
+- **Token Exchanges** contains ID token to ID-JAG and ID-JAG to access token. Select source and target connections independently; provider support and trust configuration are still required.
 - **Provider Configuration** is a placeholder for future provider administration. OCI IAM Domains and Okta are shown as planned integrations. This screen has no management connection, APIs or write actions.
 
-Each protocol workspace remembers its last selected flow while the page is open. Switching areas preserves the shared connection, unsaved flow inputs and flow-specific results. Authorization callbacks reopen their originating grant flow.
+Each protocol workspace remembers its last selected flow while the page is open. Switching areas preserves the Playground connection, independent source/target connection drafts, unsaved flow inputs and flow-specific results. Authorization callbacks reopen their originating grant flow.
 
 The compact connection bar stays above the request form. **Edit connection** opens the shared editor; **Done** closes it without discarding edits or saving them. **New connection** resets the connection and opens the editor. Use **Save profile** to persist connection settings.
 
@@ -63,7 +63,7 @@ Results appear below the request form. **Clear tokens** removes the active flow'
 
 ## Configure a connection
 
-Choose **Edit connection** in the connection bar to open settings shared by all five operations. A profile
+Choose **Edit connection** in Playground, or **Edit source** / **Edit target** in Token Exchanges. Each opens the same editor for the indicated connection. A profile
 represents one authorization server and one registered client.
 
 1. Paste the full HTTPS OpenID configuration URL, for example
@@ -80,7 +80,19 @@ endpoint. Authorization endpoint and redirect URI are greyed out and disabled in
 Client Credentials and both ID-JAG exchange screens; their values remain in the
 connection and saved profile. The authorization-code screens enable them again.
 Discovery-loaded endpoints stay read-only in every tab.
-Select the target domain's profile for an ID-JAG-to-access-token exchange.
+In Token Exchanges, select a source profile (the IdP issuing the ID-JAG) and a target profile (the authorization server redeeming it). Each side also supports an unsaved connection, and either step works independently. Both selectors use the same saved-profile collection; the profiles themselves have no permanent source/target role. Playground retains its own connection.
+
+The first exchange requires **Audience — target authorization server**, distinct from the recommended **Resource** API URL. Audience is prefilled from the target issuer when available, accepts configured identifiers such as URNs, and stays unchanged after manual edits. **Use target issuer** explicitly replaces it with the target's current issuer. Audience, resource, scopes and pasted tokens are experiment inputs, not profile fields.
+
+**Get ID token via Playground** on the first exchange prepares Authorization Code in OIDC mode using Source. It confirms replacement of different existing Playground connection settings, retains PKCE and other authorization options, and adds the openid scope. Target and exchange inputs stay unchanged. Review the prepared settings and start sign-in yourself; this action makes no request and saves no profile.
+
+A successful Playground OIDC response (or Device Authorization response with an ID token) offers **Use for ID-JAG exchange** on the ID-token card. It carries the encoded ID token and its issuing connection snapshot into Source, including a saved-profile reference when applicable. Different existing Source settings or unsaved edits require confirmation before replacement; cancelling leaves everything unchanged. Target is preserved. This action prepares the form without sending a request or saving a profile.
+
+Both pasted-token inputs offer a **Show decoded** checkbox. Decoding is local, never verifies the signature, and leaves the encoded input used for requests unchanged. The existing response-card decode controls remain available.
+
+After a successful ID-JAG response, **Use in next exchange** copies the latest ID-JAG into the redemption form and selects that step. It does not send a request or copy source credentials to the target. Review the target and its scopes, then execute the exchange. Connection drafts and tokens stay in page memory; reload clears these selections and drafts.
+
+These screens implement the ID-token subset of the evolving [ID-JAG draft](https://www.ietf.org/archive/id/draft-ietf-oauth-identity-assertion-authz-grant-06.html), using RFC 8693 and the RFC 7523 JWT bearer grant. They do not establish provider trust or guarantee support; configure trust and client authentication in your providers first. Provider Configuration remains a placeholder.
 
 Profiles store the metadata URL, issuer, resolved endpoints, fetch timestamp,
 client ID, client secret, client authentication method and redirect URI. Scopes,

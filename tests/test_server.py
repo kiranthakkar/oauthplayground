@@ -301,13 +301,49 @@ class ConnectionTests(RelayTestCase):
     def test_all_grants_share_connection_and_correct_parameters(self):
         for route, params, expected in [
             ("/api/token", {"params": {"grant_type": "authorization_code", "code": "synthetic-code", "code_verifier": "synthetic-verifier"}}, b"grant_type=authorization_code"),
-            ("/api/id-token-to-id-jag", {"idToken": "synthetic-id", "resource": "https://resource.example", "scope": "read"}, b"subject_token=synthetic-id"),
+            ("/api/id-token-to-id-jag", {"idToken": "synthetic-id", "audience": "https://target.example", "resource": "https://resource.example", "scope": "read"}, b"subject_token=synthetic-id"),
             ("/api/id-jag-to-access-token", {"idJagToken": "synthetic-jag", "scope": "read"}, b"assertion=synthetic-jag"),
         ]:
             with self.subTest(route=route), patch.object(transport, "urlopen", return_value=ProviderResponse(b'{"access_token":"synthetic-access"}')) as provider:
                 self.assertEqual(self.call(route, {**CONNECTION, **params})[0], 200)
                 self.assertIn(expected, provider.call_args.args[0].data)
                 self.assertEqual(provider.call_args.args[0].full_url, CONNECTION["tokenEndpoint"])
+
+    def test_id_jag_requires_one_audience_without_dispatching_invalid_requests(self):
+        for audience in (None, "", "  ", ["https://one.example", "https://two.example"], "one two"):
+            with self.subTest(audience=audience), patch.object(transport, "urlopen") as provider:
+                status, body = self.call("/api/id-token-to-id-jag", {**CONNECTION, "idToken": "synthetic-id", "audience": audience})
+                self.assertEqual(status, 400)
+                provider.assert_not_called()
+
+    def test_id_jag_audience_is_form_encoded_and_optional_empty_fields_are_omitted(self):
+        from urllib.parse import parse_qs
+        for audience in ("https://target.example/", "urn:example:target"):
+            with self.subTest(audience=audience), patch.object(transport, "urlopen", return_value=ProviderResponse(b'{"access_token":"synthetic-jag"}')) as provider:
+                status, _ = self.call("/api/id-token-to-id-jag", {**CONNECTION, "idToken": "synthetic-id", "audience": audience, "scope": "", "resource": ""})
+                self.assertEqual(status, 200)
+                params = parse_qs(provider.call_args.args[0].data.decode(), keep_blank_values=True)
+                self.assertEqual(params["audience"], [audience])
+                self.assertEqual(params["grant_type"], ["urn:ietf:params:oauth:grant-type:token-exchange"])
+                self.assertNotIn("resource", params)
+                self.assertNotIn("scope", params)
+
+    def test_independent_exchange_profiles_resolve_only_the_selected_credentials(self):
+        from urllib.parse import parse_qs
+        for role in ("source", "target"):
+            status, _ = self.call("/api/profiles", {**CONNECTION, "id": role, "name": role, "clientId": role + "-client", "clientSecret": role + "-secret", "tokenEndpoint": "https://" + role + ".example/token"})
+            self.assertEqual(status, 200)
+        for role, route, inputs in (
+            ("source", "/api/id-token-to-id-jag", {"idToken": "synthetic-id", "audience": "https://target.example/"}),
+            ("target", "/api/id-jag-to-access-token", {"idJagToken": "synthetic-jag"}),
+        ):
+            with self.subTest(role=role), patch.object(transport, "urlopen", return_value=ProviderResponse(b'{"access_token":"synthetic-result"}')) as provider:
+                self.assertEqual(self.call(route, {"profileId": role, **inputs})[0], 200)
+                request = provider.call_args.args[0]
+                params = parse_qs(request.data.decode())
+                self.assertEqual(request.full_url, "https://" + role + ".example/token")
+                self.assertEqual(params["client_id"], [role + "-client"])
+                self.assertEqual(params["client_secret"], [role + "-secret"])
 
     def test_authorization_code_pkce_variants_keep_client_auth_independent(self):
         from urllib.parse import parse_qs

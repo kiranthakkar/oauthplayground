@@ -1,5 +1,6 @@
 // Workspace rendering is independent of request execution and provider adapters.
 import {$, $$} from './dom.js';
+import {renderConnectionContexts} from './connections.js';
 import {state} from './state.js';
 
 export const flowWorkspaces = {
@@ -12,12 +13,13 @@ export const flowWorkspaces = {
 
 const workspaceLabels = {
   playground: ['Grant flows', 'Standard protocol flows. Your choice of identity provider.'],
-  exchanges: ['Token exchanges', 'Select the connection for the current step. Providers must support the requested exchange.'],
+  exchanges: ['Token exchanges', 'Choose independent source and target connections. Providers must support the requested exchange.'],
   configure: ['Provider administration', 'Coming later. Provider management will be separate from protocol testing.'],
 };
 
 export function renderWorkspace() {
   const workspace = state.workspace;
+  renderConnectionContexts();
   $$('[data-workspace]').forEach(button => {
     const active = button.dataset.workspace === workspace;
     button.classList.toggle('active', active);
