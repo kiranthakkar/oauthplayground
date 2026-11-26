@@ -58,14 +58,15 @@ export function renderConnectionApplicability() {
   deviceInput.title = state.flow === 'device' ? '' : 'Not used by this flow. The value is retained in the connection.';
   $('#flowConnectionHint').textContent = needsBrowserRedirect
     ? 'This flow uses the authorization endpoint, token endpoint and redirect URI.'
-    : state.flow === 'device' ? 'This flow uses the device authorization and token endpoints. No redirect URI or PKCE is used. If discovery does not advertise the device endpoint, use Manual endpoints.'
+    : state.flow === 'device' ? 'This flow uses the device authorization and token endpoints. No redirect URI or PKCE is used. The device endpoint can be entered manually here even when the other endpoints use discovery.'
     : 'This flow uses the token endpoint. Authorization endpoint and redirect URI are inactive; their values are retained.';
 }
 export function renderConnectionMode() {
   const manual = connectionValue('connectionMode') === 'manual';
   $('#discoveryControls').hidden = manual;
   $('#endpointFields').hidden = !manual && !connectionValue('tokenEndpoint');
-  for (const key of ['authorizationEndpoint','tokenEndpoint','deviceAuthorizationEndpoint']) $('[data-connection="' + key + '"]').readOnly = !manual;
+  for (const key of ['authorizationEndpoint','tokenEndpoint']) $('[data-connection="' + key + '"]').readOnly = !manual;
+  $('[data-connection="deviceAuthorizationEndpoint"]').readOnly = false;
   $('[data-connection="issuer"]').closest('label').hidden = manual;
   $('#loadMetadata').textContent = loadedMetadataUrl ? 'Refresh provider configuration' : 'Load configuration';
   renderConnectionApplicability();
@@ -214,7 +215,7 @@ export function bindConnections(onChange = () => {}) {
     $('#discoveryStatus').textContent = connectionValue('metadataUrl') === loadedMetadataUrl ? 'Using the loaded provider configuration.' : 'URL changed. Load this URL before saving or running a flow.';
   };
   $$('[data-connection]').forEach(input => input.addEventListener('input', () => {
-    if (connectionValue('connectionMode') === 'manual' && ['authorizationEndpoint','tokenEndpoint','deviceAuthorizationEndpoint'].includes(input.dataset.connection)) {
+    if (connectionValue('connectionMode') === 'manual' && ['authorizationEndpoint','tokenEndpoint'].includes(input.dataset.connection)) {
       loadedMetadataUrl = '';
       discoveryLoadedAt = '';
     }

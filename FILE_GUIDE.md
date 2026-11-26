@@ -40,7 +40,7 @@ Follow these paths to understand one complete request:
 | File | Purpose |
 | --- | --- |
 | `backend/oauth/discovery.py` | Fetches and validates HTTPS OpenID provider metadata. Enforces discovery redirect/size rules and resolves supported root-relative endpoint paths. Does not access encrypted profile storage. |
-| `backend/oauth/device.py` | Builds the RFC 8628 device authorization POST using the configured HTTPS device endpoint and shared client authentication; token polling uses the normal grant builder. |
+| `backend/oauth/device.py` | Builds the RFC 8628 device authorization POST using the configured HTTPS device endpoint and shared client authentication; validates optional extra parameters and protects protocol/authentication fields; token polling uses the normal grant builder. |
 | `backend/oauth/grants.py` | Builds the final token request from the endpoint, flow parameters and client authentication. Constructs a request without sending it. |
 | `backend/oauth/exchanges.py` | Builds the existing ID token → ID-JAG and ID-JAG → access token parameter sets. These are current protocol implementations, not provider administration adapters. |
 | `backend/oauth/client_auth.py` | Applies HTTP Basic, request-body or public-client authentication to the outgoing token request. |
@@ -113,7 +113,7 @@ Keep these markers as part of the chosen package structure.
 | `frontend/js/playground/flows.js` | Reads active flow inputs, selects flows/workspaces, restores each area's selection and renders the flow guide and current result. Keeps the five operation keys separate. |
 | `frontend/js/playground/authorization-options.js` | Owns OAuth/OIDC and optional S256 PKCE controls, scope normalization, callback option restoration and legacy pending-flow conversion. Client authentication stays in the connection module. |
 | `frontend/js/playground/authorization.js` | Builds authorization redirects, saves pending PKCE/state/nonce settings, validates callbacks and initiates code exchange. Connects redirect/callback events to their parent trace. |
-| `frontend/js/playground/device.js` | Owns page-memory device sessions, safe verification links/user codes, interval/slowdown/backoff, expiry, cancellation, snapshot-based polling and per-flow token publication. |
+| `frontend/js/playground/device.js` | Owns page-memory device sessions, visible connection-validation feedback, optional initial-request parameters, safe verification links/user codes, interval/slowdown/backoff, expiry, cancellation, snapshot-based polling and per-flow token publication. |
 | `frontend/js/playground/refresh.js` | Executes manual refresh against the issuing connection snapshot; handles rotation, omitted refresh tokens, failures, duplicate clicks and late-result guards. |
 | `frontend/js/playground/requests.js` | Sends token/exchange requests through the relay, captures their originating flow and execution ID, unwraps the optional trace envelope and routes results to the proper flow. Only allowlisted returned token fields can be overlaid for explicit trace reveal. |
 | `frontend/js/security/pkce.js` | Generates random values and the local S256 PKCE challenge. |
@@ -176,7 +176,7 @@ Cleanup completed after the audit: the obsolete standalone mockup (`work/mockups
 | --- | --- |
 | Navigation or workspace visibility | `frontend/js/workspace.js`, `frontend/js/playground/flows.js`, then shell/styles. |
 | Connection/discovery/profile editor behavior | `frontend/js/connections.js`; backend discovery or profile service for server rules. |
-| Token request parameters or authentication | `backend/oauth/device.py` | Builds the RFC 8628 device authorization POST using the configured HTTPS device endpoint and shared client authentication; token polling uses the normal grant builder. |
+| Token request parameters or authentication | `backend/oauth/device.py` | Builds the RFC 8628 device authorization POST using the configured HTTPS device endpoint and shared client authentication; validates optional extra parameters and protects protocol/authentication fields; token polling uses the normal grant builder. |
 | `backend/oauth/grants.py`, `exchanges.py`, `client_auth.py`. Preserve browser payload/callback compatibility. |
 | Trace request capture or credential protection | `backend/shared/tracing.py`, `transport.py`; keep observations tied to the actual request. |
 | Trace presentation or retention | `frontend/js/components/trace.js`, `security/redaction.js`, styles. |

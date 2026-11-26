@@ -68,10 +68,11 @@ class DeviceTests(RelayTestCase):
             self.assertEqual(form["scope"], ["openid api.read"])
             self.assertNotIn("code_verifier", form)
             self.assertNotIn("grant_type", form)
+            self.assertNotIn("response_type", form)
             self.assertNotIn("nonce", form)
             self.assertEqual(request.get_header("Authorization") is not None, authentication == "basic")
             self.assertEqual("client_secret" in form, authentication == "body")
-            self.assertEqual("client_id" in form, authentication != "basic")
+            self.assertEqual(form["client_id"], [CONNECTION["clientId"]])
             self.assertEqual(envelope["result"]["body"]["device_code"], CODES["device_code"])
             self.assertEqual(envelope["playgroundTrace"]["provider"]["request"]["url"], DEVICE_ENDPOINT)
 
@@ -132,3 +133,45 @@ class DeviceTests(RelayTestCase):
         self.assertEqual(status, 400)
         self.assertEqual(envelope["playgroundTrace"]["provider"]["outcome"], "network_error")
         self.assertNotIn("sensitive failure", json.dumps(envelope))
+
+    def test_optional_device_parameters_are_form_encoded_and_observed(self):
+        extras = {"response_type": "device_code", "audience": "https://api.example/?a=b&c=d", "custom.empty": ""}
+        for authentication in ("none", "basic", "body"):
+            with self.subTest(authentication=authentication), patch.object(transport, "urlopen", return_value=self.response()) as provider:
+                status, envelope = self.start_device({"deviceParameters": extras, "clientAuth": authentication})
+            self.assertEqual(status, 200)
+            request = provider.call_args.args[0]
+            form = parse_qs(request.data.decode(), keep_blank_values=True)
+            for key, value in extras.items():
+                self.assertEqual(form[key], [value])
+                self.assertEqual(envelope["playgroundTrace"]["provider"]["request"]["parameters"][key], value)
+            self.assertEqual(form["scope"], ["openid api.read"])
+            self.assertEqual(form["client_id"], [CONNECTION["clientId"]])
+            self.assertEqual(request.get_header("Authorization") is not None, authentication == "basic")
+            self.assertEqual("client_secret" in form, authentication == "body")
+
+    def test_device_parameter_overrides_and_invalid_types_are_not_dispatched(self):
+        invalid = [None, [], "response_type=device_code", {"response_type": 123}, {"bad key": "value"}]
+        invalid += [{key: "blocked"} for key in ("scope", "SCOPE", "client_id", "client_secret", "client_assertion", "grant_type", "device_code", "code_verifier", "redirect_uri")]
+        with patch.object(transport, "urlopen", side_effect=AssertionError("Invalid extras dispatched")):
+            for extras in invalid:
+                with self.subTest(extras=extras):
+                    status, envelope = self.start_device({"deviceParameters": extras})
+                    self.assertEqual(status, 400)
+                    self.assertEqual(envelope["playgroundTrace"]["provider"]["outcome"], "not_sent")
+
+    def test_sensitive_device_extras_remain_redacted_in_actual_request_trace(self):
+        with patch.object(transport, "urlopen", return_value=self.response()) as provider:
+            status, envelope = self.start_device({"deviceParameters": {"response_type": "device_code", "vendor_token_hint": "private-extra-value"}})
+        self.assertEqual(status, 200)
+        form = parse_qs(provider.call_args.args[0].data.decode())
+        self.assertEqual(form["vendor_token_hint"], ["private-extra-value"])
+        observed = envelope["playgroundTrace"]["provider"]
+        self.assertEqual(observed["request"]["parameters"]["vendor_token_hint"], "[redacted]")
+        self.assertNotIn("private-extra-value", json.dumps(observed))
+
+    def test_initial_device_extras_cannot_leak_into_polling_form(self):
+        params = {"grant_type": "urn:ietf:params:oauth:grant-type:device_code", "device_code": CODES["device_code"]}
+        with patch.object(transport, "urlopen", return_value=self.response({"access_token": "device-access"})) as provider:
+            self.assertEqual(self.call("/api/token", {**CONNECTION, "params": params, "deviceParameters": {"response_type": "device_code"}})[0], 200)
+        self.assertNotIn("response_type", parse_qs(provider.call_args.args[0].data.decode()))

@@ -6,6 +6,30 @@ import {fields} from './flows.js';
 import {requestToken} from './requests.js';
 import {showTokenResult, clearTokenResult} from '../components/tokens.js';
 
+
+// Device extras are request experiments, never shared connection/profile fields.
+const protectedDeviceParameters = new Set([
+  'client_id','client_secret','client_assertion','client_assertion_type',
+  'clientid','clientsecret','clientauth','authorization','scope','scopes',
+  'grant_type','device_code','user_code','code','code_verifier','code_challenge',
+  'code_challenge_method','redirect_uri','access_token','refresh_token','id_token','state','nonce',
+]);
+function additionalDeviceParameters() {
+  const entries = [], names = new Set();
+  for (const line of $('#deviceParameters').value.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const equals = line.indexOf('=');
+    if (equals < 1) throw Error('Additional device parameters must use key=value, one per line.');
+    const key = line.slice(0,equals).trim(), value = line.slice(equals + 1).trim();
+    if (!/^[A-Za-z0-9_.~-]+$/.test(key)) throw Error('Additional device parameter names may contain letters, digits, dots, underscores, tildes and hyphens.');
+    if (protectedDeviceParameters.has(key.toLowerCase())) throw Error('Additional device parameters cannot replace ' + key + '.');
+    if (names.has(key)) throw Error('Additional device parameters must not repeat ' + key + '.');
+    names.add(key);
+    entries.push([key,value]);
+  }
+  return Object.fromEntries(entries);
+}
+
 export let deviceSession = null;
 const deviceGrant = 'urn:ietf:params:oauth:grant-type:device_code';
 function live(session) { return deviceSession === session && session.active; }
@@ -110,15 +134,25 @@ export function bindDeviceAuthorization() {
 export async function startDeviceAuthorization() {
   if (state.flow !== 'device' || state.workspace !== 'playground' || deviceSession?.active) return;
   const config = fields();
-  const error = connectionError() || (!config.deviceAuthorizationEndpoint ? 'A device authorization endpoint is required. Refresh discovery or enter it using Manual endpoints.' : '');
-  if (error) return reportError(error);
+  const error = connectionError() || (!config.deviceAuthorizationEndpoint ? 'A device authorization endpoint is required. Enter it in Edit connection; discovery can remain selected.' : '');
+  if (error) {
+    $('#deviceStatus').textContent = error;
+    return reportError(error);
+  }
+  let deviceParameters;
+  try { deviceParameters = additionalDeviceParameters(); } catch (error) {
+    $('#deviceAdvanced').open = true;
+    $('#deviceStatus').textContent = error.message;
+    setStatus('Check device parameters');
+    return;
+  }
   clearTokenResult();
   setStatus('Requesting device code');
   const session = {active:true,config:{...config},message:'Requesting a device code…'};
   deviceSession = session;
   renderDeviceAuthorization();
   const started = Date.now();
-  const response = await requestToken(config,{},'/api/device-authorization',{}, {publish:false,quiet:true,operation:'device_authorization'});
+  const response = await requestToken(config,{},'/api/device-authorization',{deviceParameters}, {publish:false,quiet:true,operation:'device_authorization'});
   if (!live(session)) return;
   if (!response.ok) return finish(session,'Could not request a device code. See the response and trace.',response);
   try {

@@ -121,15 +121,23 @@ The ID-JAG token exchange receives its result in the OAuth `access_token` field,
 
 ## Device Authorization
 
-Select **Device Authorization** and configure the shared provider/client. Discovery loads `device_authorization_endpoint` when advertised; refresh an older saved snapshot explicitly to discover it and review changes. If it is absent, switch to **Manual endpoints** and enter the provider's documented HTTPS device authorization endpoint. Missing device metadata does not block other flows. Enable the device grant on the provider's client registration.
+Select **Device Authorization** and configure the shared provider/client. Discovery loads `device_authorization_endpoint` when advertised; refresh an older saved snapshot explicitly to discover it and review changes. If it is absent, enter the provider's documented HTTPS device authorization endpoint directly in **Edit connection**, keeping discovery selected. This optional manual value does not invalidate loaded metadata for the other endpoints. When changing this destination for a saved confidential client, re-enter its secret and save the updated connection. Missing device metadata does not block other flows. Enable the device grant on the provider's client registration.
 
 Enter scopes and select **Request device code**. Visit the displayed verification URL on another device/browser and enter the user code, or use **Open verification page** when the provider supplies a complete link. Confirm the code on the provider page matches. The playground does not automatically open links or approve consent. The device code itself is not displayed.
+
+Expand **Additional device authorization parameters** for optional provider-specific fields. Enter one `key=value` per line; for OCI IAM Domains, enter:
+
+```text
+response_type=device_code
+```
+
+The section is empty by default. Extras are form-encoded only into the initial device-code request and captured as structured fields in its grouped trace. They do not enter token polling, refresh requests or saved profiles. Scope, client credentials, grants and polling fields are protected; duplicate names and malformed lines are rejected before dispatch. Sensitive extra values follow existing trace redaction rules.
 
 Polling starts after the provider's interval (5 seconds when omitted). Pending responses continue polling; `slow_down` adds 5 seconds to subsequent intervals; connection failures double the interval. Denial, expiry and other errors stop polling. **Stop polling** cancels local polling; it does not revoke the provider's pending code. Restart explicitly with a new device code.
 
 The initiating connection/scopes stay fixed even if you switch profiles or workspaces. Sessions/codes are in page memory only; reloading stops polling. Success publishes tokens only to the device flow and enables refresh/API testing when the returned token types permit them. An ID-token card appears only if returned.
 
-Device requests and token polls share one trace group with actual IdP observations. Device/user codes and complete verification links stay redacted in persisted history; the existing bounded retention policy applies to long polling sessions. Client authentication follows the shared connection setting independently of this grant; no redirect URI or PKCE verifier is sent.
+Device requests and token polls share one trace group with actual IdP observations. Device/user codes and complete verification links stay redacted in persisted history; the existing bounded retention policy applies to long polling sessions. Client authentication follows the shared connection setting independently of this grant; no redirect URI or PKCE verifier is sent. The initial device request also includes the registered client ID in its form body, including when HTTP Basic is selected; it does not add a body client secret for Basic authentication. Token polling retains the selected authentication method.
 
 ## Refreshing access tokens
 
