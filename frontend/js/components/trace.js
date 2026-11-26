@@ -15,18 +15,88 @@ function bounded(value, depth = 0) {
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).slice(0,100).map(([key,item]) => [key,bounded(item,depth + 1)]));
   return value;
 }
+const sizeOf = value => JSON.stringify(value)?.length || 0;
+const truncation = '[truncated: trace size limit]';
+
+// Keep structured values so sensitive keys remain redactable after compaction.
+function fitValue(value, budget) {
+  if (sizeOf(value) <= budget) return value;
+  if (budget < 64 && typeof value !== 'string') return '[truncated]';
+  if (typeof value === 'string') {
+    const suffix = budget >= 64 ? '… ' + truncation : '…';
+    let low = 0, high = value.length;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      if (sizeOf(value.slice(0,middle) + suffix) <= budget) low = middle;
+      else high = middle - 1;
+    }
+    return value.slice(0,low) + suffix;
+  }
+  if (Array.isArray(value)) {
+    const result = [];
+    let remaining = budget - sizeOf(truncation) - 4;
+    for (const item of value) {
+      if (remaining < 16) break;
+      const fitted = fitValue(item,remaining - 1);
+      result.push(fitted);
+      remaining -= sizeOf(fitted) + 1;
+    }
+    return [...result,truncation];
+  }
+  if (value && typeof value === 'object') {
+    // Small protocol fields survive ahead of unusually large payload values.
+    const entries = Object.entries(value).filter(([,item]) => item !== undefined)
+      .sort((a,b) => sizeOf(a[1]) - sizeOf(b[1]));
+    const kept = [];
+    let remaining = budget - 32;
+    const reserve = Math.min(1024,Math.floor(remaining / (entries.length + 1)));
+    for (let index = 0; index < entries.length; index++) {
+      const [key,item] = entries[index], overhead = sizeOf(key) + 2;
+      const available = remaining - overhead - reserve * (entries.length - index - 1);
+      if (available < 16) continue;
+      const fitted = fitValue(item,available);
+      kept.push([key,fitted]);
+      remaining -= overhead + sizeOf(fitted);
+    }
+    kept.push(['_traceTruncated',true]);
+    return Object.fromEntries(kept);
+  }
+  return value;
+}
+function dropOldestExchange(entry) {
+  // Prefer older completed attempts, retaining the newest exchange and pending
+  // correlations where possible. Evicted replies must never recreate entries.
+  let index = entry.exchanges.slice(0,-1).findIndex(exchange => exchange.outcome !== 'pending');
+  if (index < 0) index = 0;
+  entry.exchanges.splice(index,1);
+  entry.droppedExchanges = (Number.isSafeInteger(entry.droppedExchanges) ? entry.droppedExchanges : 0) + 1;
+}
 function limitEntry(entry) {
   let result = bounded(redact(entry, '', true));
-  if (JSON.stringify(result).length > maxEntryChars) {
-    if (result.type === 'flow') {
-      if (result.frontChannel) result.frontChannel = {note:'Authorization detail omitted: trace size limit.'};
-      for (const exchange of result.exchanges || []) {
-        if (exchange.browser?.request) exchange.browser.request.body = '[omitted: trace size limit]';
-        if (exchange.browser?.response) exchange.browser.response.body = '[omitted: trace size limit]';
-        if (exchange.provider?.request) exchange.provider.request.parameters = '[omitted: trace size limit]';
-        if (exchange.provider?.response) exchange.provider.response.body = '[omitted: trace size limit]';
-      }
-    } else result.data = '[omitted: trace size limit]';
+  if (result.type !== 'flow') return fitValue(result,maxEntryChars);
+  while (result.exchanges.length > maxExchanges) dropOldestExchange(result);
+  if (sizeOf(result) <= maxEntryChars) return result;
+
+  // Trim large response bodies before touching any retained request details.
+  // Preserve HTTP status/headers/timing, and useful small fields such as error.
+  const responses = result.exchanges.flatMap(exchange => [exchange.browser?.response,exchange.provider?.response])
+    .filter(response => response && Object.hasOwn(response,'body') && sizeOf(response.body) > 2048)
+    .sort((a,b) => sizeOf(b.body) - sizeOf(a.body));
+  for (const response of responses) {
+    if (sizeOf(result) <= maxEntryChars) break;
+    response.body = fitValue(response.body,2048);
+    response.bodyTruncated = true;
+  }
+  while (sizeOf(result) > maxEntryChars && result.exchanges.length > 1) dropOldestExchange(result);
+
+  // A single pathological request/context still needs a hard bound. Compact
+  // individual structured values rather than replacing entire request objects.
+  if (sizeOf(result) > maxEntryChars) {
+    const {exchanges,frontChannel,...metadata} = result;
+    result = fitValue(metadata,4000);
+    if (frontChannel) result.frontChannel = fitValue(frontChannel,8000);
+    const remaining = maxEntryChars - sizeOf({...result,exchanges:[]}) - 32;
+    result.exchanges = exchanges.length ? [fitValue(exchanges[0],remaining)] : [];
   }
   return result;
 }
@@ -68,7 +138,6 @@ export function beginExchangeTrace({id,flow,endpoint,url,body,parentId,protocol,
   const entry = findFlow(parentId) || createFlow(id,flow,endpoint);
   if (flow === 'authcode') { entry.protocol = protocol; entry.pkce = pkce; }
   entry.exchanges.push({id,operation,grantType:body?.params?.grant_type,at:new Date().toISOString(),outcome:'pending',browser:{request:{method:'POST',url,body}},provider:null});
-  entry.exchanges = entry.exchanges.slice(-maxExchanges);
   changed();
   return entry.id;
 }
@@ -132,7 +201,7 @@ export function renderTrace() {
       primary = '<p class="trace-note">' + esc(exchange.outcome === 'not_sent' ? 'Local validation or storage stopped this request. No ' + target + ' request was sent.' : exchange.outcome === 'pending' ? 'Waiting for the local relay and ' + target + ' observations.' : exchange.outcome === 'relay_error' ? 'The browser could not obtain a relay response. Whether an ' + target + ' request was sent is unknown.' : 'This relay response did not include an ' + target + ' observation. Only the browser hop is available.') + '</p>';
     }
     const browser = details(key + ':browser','Browser → Local relay <span class="hint">' + esc(ms(exchange.browser?.durationMs)) + '</span>',pre(exchange.browser));
-    const content = primary + browser;
+    const content = primary + '<div class="trace-browser"' + ($('#showBrowserRelay').checked ? '' : ' hidden') + '>' + browser + '</div>';
     return numbered ? details(key,(exchange.operation === 'api' ? 'API GET ' : exchange.operation === 'device_authorization' ? 'Request device code ' : exchange.operation === 'device_poll' ? 'Token poll ' : exchange.grantType === 'refresh_token' ? 'Refresh access token ' : 'Token exchange ') + numbered + ' · ' + esc(outcome(exchange)),content,'trace-attempt') : content;
   }
   function renderFlow(entry) {
@@ -143,7 +212,7 @@ export function renderTrace() {
     const at = new Date(entry.at);
     const time = Number.isNaN(at.getTime()) ? '' : at.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'});
     const summary = '<span class="trace-flow-label"><span class="trace-time">' + esc(time) + '</span> ' + esc(label) + '<span class="trace-host">' + esc(host(entry.endpoint)) + '</span></span><span class="trace-flow-status">' + esc(groupOutcome(entry,latest)) + (timing ? ' · ' + esc(timing) : '') + '</span>';
-    let content = '';
+    let content = entry.droppedExchanges ? '<p class="trace-note">' + esc(entry.droppedExchanges) + (entry.droppedExchanges === 1 ? ' older exchange was' : ' older exchanges were') + ' removed to keep this flow within retention limits.</p>' : '';
     if (entry.frontChannel) content += details(entry.id + ':front','Authorization redirect & callback',pre(entry.frontChannel));
     content += exchanges.map((exchange,index) => renderExchange(exchange,entry.id + ':' + exchange.id,exchanges.length > 1 ? index + 1 : 0)).join('');
     return details(entry.id,summary,'<div class="trace-flow-body">' + content + '</div>','trace-entry trace-flow');

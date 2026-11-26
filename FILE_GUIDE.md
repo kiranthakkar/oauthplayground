@@ -125,7 +125,7 @@ Keep these markers as part of the chosen package structure.
 | --- | --- |
 | `frontend/js/components/api-tester.js` | Owns the collapsed Test an API panel, per-flow URLs/responses, latest-token GET requests, async/clear guards and grouped API trace correlation. Receives token lookup through app wiring. |
 | `frontend/js/components/tokens.js` | Owns per-flow token responses, token-card layouts, encoded-token copying, local JWT decoding, masked refresh-token display/reveal/copy, issuing connection snapshots and Clear tokens. Decoding does not verify a signature. |
-| `frontend/js/components/trace.js` | Owns grouped trace history, authorization parents/exchange attempts, bounded redacted session persistence, expansion-state preservation, rendering, copying, reveal and Clear trace. Setup/navigation events are kept separate from the main flow rows. |
+| `frontend/js/components/trace.js` | Owns grouped trace history, authorization parents/exchange attempts, response-first size limits, oldest-exchange eviction, bounded redacted session persistence, expansion-state preservation, rendering, copying, reveal and Clear trace. Setup/navigation events are kept separate from the main flow rows. |
 
 ## Regression checks
 

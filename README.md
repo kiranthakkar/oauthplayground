@@ -189,6 +189,8 @@ Each token exchange has a unique execution ID connecting two observed hops:
 1. **Local relay → IdP:** the method, endpoint, final form parameters and relevant headers from the Python request after client authentication was applied; provider response status, selected headers, sanitized body and hop duration.
 2. **Browser → Local relay:** the JSON request, local response status and browser-observed round-trip duration. When no provider response exists, local error details appear here.
 
+The **Show browser ↔ relay details** checkbox is unchecked by default and controls display only. Both hops remain captured and included in **Copy trace**, using the separate reveal/redaction settings. Selecting it shows the browser section within each exchange; hiding it preserves expanded details.
+
 The flow summary shows its local timestamp, flow name, provider hostname, outcome and browser round-trip duration. Expanding it reveals the IdP hop; request, response and browser details have their own disclosure controls. Expanded detail stays open when another request completes. The optional flow guide and setup/navigation events are collapsed to avoid clutter.
 
 Authorization redirects, callbacks and subsequent code exchanges stay under one sign-in attempt across the callback reload. Repeated code-exchange attempts are nested within that flow. A callback error or invalid state remains non-exchangeable. Other token requests each get their own flow row, including concurrent requests and requests completing after a workspace switch.
@@ -199,7 +201,7 @@ Token endpoints no longer silently follow redirects. The redirect status and san
 
 ### Retention and reveal
 
-Trace history stays in browser session storage, separate from profiles and token cards. It retains at most 100 flow/event entries, up to 20 exchanges within an authorization attempt, and 512 KiB of serialized session data. Large fields/details are explicitly truncated or omitted, and oldest entries are evicted when limits are reached.
+Trace history stays in browser session storage, separate from profiles and token cards. It retains at most 100 flow/event entries, up to 20 exchanges within an authorization attempt, and 512 KiB of serialized session data. Each flow group is bounded to 64,000 serialized characters. Large response bodies are trimmed first, preserving response status/headers/timing and normal request details. If it is still too large, older completed exchanges are removed first, preserving the newest exchange; the group shows an eviction notice. Only an exceptionally large individual request/context needs structured value-level truncation. Oldest flow/event entries are evicted at the overall history limit. Existing details already omitted by older versions cannot be recovered.
 
 Persisted traces are always redacted, even if reveal is enabled. Legacy traces are redacted on load. Browser-side tokens/codes/verifiers may be revealed only while they remain in the current page's memory; reloading restores the redacted history. IdP request secrets/assertions and client authentication credentials always stay masked. Returned OAuth token fields may be revealed from the token response already available to the page; other IdP response details retain backend sanitization.
 

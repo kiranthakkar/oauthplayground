@@ -49,6 +49,7 @@ export function bindControls() {
     const config = fields();
     requestToken(config,{},'/api/id-jag-to-access-token',{idJagToken,scope:config.scopes});
   };
+  $('#showBrowserRelay').onchange = () => renderTrace();
   $('#showSecrets').onchange = () => { renderTrace(); renderTokenResult(); };
   $('#copyTrace').onclick = () => copyTrace().then(() => setStatus('Trace copied'));
   $('#clearTrace').onclick = clearTrace;
