@@ -2,14 +2,20 @@
 import {$, $$, setStatus} from './dom.js';
 import {state} from './state.js';
 import {bindConnections, resetConnection, loadProfiles, connectionError, reportError} from './connections.js';
-import {fields, value, selectFlow, selectWorkspace} from './playground/flows.js';
+import {fields, value, selectFlow, selectWorkspace, renderFlowGuide} from './playground/flows.js';
+import {bindAuthorizationOptions, renderAuthorizationOptions, renderAuthorizationWarning} from './playground/authorization-options.js';
 import {startAuthorization, handleCallback} from './playground/authorization.js';
 import {requestToken} from './playground/requests.js';
-import {renderTokenResult} from './components/tokens.js';
+import {bindApiTester} from './components/api-tester.js';
+import {refreshAccessToken} from './playground/refresh.js';
+import {bindRefreshAction, renderTokenResult, tokenResultsByFlow} from './components/tokens.js';
 import {addTrace, renderTrace, copyTrace, clearTrace} from './components/trace.js';
 
 export function bindControls() {
-  bindConnections();
+  bindConnections(renderAuthorizationWarning);
+  bindRefreshAction(refreshAccessToken);
+  bindApiTester(flow => tokenResultsByFlow[flow]);
+  bindAuthorizationOptions(() => { renderFlowGuide(); renderTokenResult(); });
   $$('[data-workspace]').forEach(button => button.onclick = () => selectWorkspace(button.dataset.workspace));
   $('#backToPlayground').onclick = () => selectWorkspace('playground');
   $$('[data-flow]').forEach(button => button.onclick = () => {
@@ -48,7 +54,8 @@ export function bindControls() {
 export function initialize() {
   bindControls();
   resetConnection();
-  selectFlow('oidc');
+  renderAuthorizationOptions();
+  selectFlow('authcode');
   renderTrace();
   handleCallback();
   loadProfiles().catch(error => addTrace('Profile loading failed',{error:error.message}));

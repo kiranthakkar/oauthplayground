@@ -4,11 +4,12 @@ OAuth Playground is a loopback-only developer utility for exercising OAuth and O
 
 ## Features
 
-- OIDC Authorization Code + PKCE, with state validation and a generated nonce.
+- One Authorization Code screen with OAuth 2.0/OpenID Connect and PKCE on/off options, state validation, and an OIDC nonce.
 - OAuth 2.0 Client Credentials (2-legged).
-- Delegated Authorization Code + PKCE with custom scopes and additional authorization parameters (3-legged).
 - RFC 8693 ID token → ID-JAG token exchange.
 - JWT-bearer ID-JAG token → Access token exchange.
+- Collapsible GET API testing with the latest bearer access token and grouped request/response traces.
+- Manual access-token refresh with a masked refresh-token card, issuing-connection binding and refresh-token rotation.
 - Per-flow token responses: switching tabs shows only that tab's most recent response.
 - Local encoded-token copy and optional JWT payload/header decoding. Decoding does not verify signatures.
 - Grouped execution traces with browser-to-relay and actual relay-to-IdP observations, redacted by default.
@@ -49,7 +50,7 @@ The profile file format and encrypted keys are unchanged. Provider adapters and 
 
 ## Workspace navigation
 
-- **Playground** contains OpenID Connect, Client Credentials and custom OAuth Authorization Code flows. They retain their existing request behavior and separate inputs/results.
+- **Playground** contains Authorization Code and Client Credentials. Authorization Code has OAuth/OIDC and PKCE controls; each grant keeps its own inputs/results.
 - **Token Exchanges** contains ID token to ID-JAG and ID-JAG to access token. Select the connection for the current exchange step; provider support and trust configuration are still required.
 - **Provider Configuration** is a placeholder for future provider administration. OCI IAM Domains and Okta are shown as planned integrations. This screen has no management connection, APIs or write actions.
 
@@ -61,7 +62,7 @@ Results appear below the request form. **Clear tokens** removes the active flow'
 
 ## Configure a connection
 
-Choose **Edit connection** in the connection bar to open settings shared by all five flows. A profile
+Choose **Edit connection** in the connection bar to open settings shared by all four operations. A profile
 represents one authorization server and one registered client.
 
 1. Paste the full HTTPS OpenID configuration URL, for example
@@ -104,13 +105,35 @@ Root-relative endpoint paths are resolved against the fetched document URL.
 
 | Tab | Flow | Response shown |
 | --- | --- | --- |
-| OIDC | Authorization Code + PKCE | ID token and Access token |
+| Authorization Code — OIDC | PKCE on (S256) or off | ID token and Access token |
 | 2-legged | Client Credentials | Access token |
-| 3-legged | Custom Authorization Code + PKCE | Access token |
+| Authorization Code — OAuth | PKCE on (S256) or off | Access token |
 | ID token → ID-JAG token | RFC 8693 token exchange | ID-JAG token |
 | ID-JAG token → Access token | JWT bearer grant | Access token |
 
+Authorization Code defaults to **OpenID Connect** with **PKCE on (S256)**. Choose OAuth for API authorization without requesting an ID token. OIDC adds the `openid` scope and shows nonce/prompt settings. Custom scopes and additional authorization parameters are available in the same form.
+
+PKCE and client authentication are separate: choose Basic, request body, or public client in **Edit connection**, according to your client registration. PKCE off sends neither a challenge nor a verifier; your provider may reject that combination. Protocol and PKCE choices stay with the pending authorization and its result even if controls change during a request. They are not saved in connection profiles. Device Authorization is a future addition.
+
 The ID-JAG token exchange receives its result in the OAuth `access_token` field, but the UI correctly labels that result **ID-JAG token**. Each tab retains its own latest exchange result; tokens are never displayed in another tab's response panel.
+
+## Refreshing access tokens
+
+When the provider returns a refresh token, the response includes a **Refresh token** card. It is hidden until you select **Reveal refresh token**; **Copy encoded token** copies the original value. **Refresh access token** sends the standard refresh-token grant manually, using the original provider/client connection even if you change the connection editor. No automatic refresh or background retry runs.
+
+A replacement refresh token becomes the token used for subsequent refreshes. If the provider omits a replacement, the existing one is retained. Each refresh appears in the originating execution trace. Failed refreshes preserve the previous tokens and show the error; `invalid_grant` or a successful response without an access token requires new authorization. A refreshed response without an ID token shows it as not returned, rather than reusing an earlier ID token.
+
+Tokens and the issuing connection snapshot stay in page memory, outside saved profiles. **Clear tokens** or reloading removes the flow result and usable refresh credential. Clear tokens keeps trace history under its existing reveal/session rules; persisted traces stay redacted. Client Credentials normally does not issue refresh tokens; the card appears only if the provider actually returns one.
+
+Refresh-token issuance is provider-specific. OCI IAM Domains, Okta and Microsoft Entra commonly use `offline_access` with the necessary application grants/policies and consent. Google uses the additional authorization parameter `access_type=offline`. Enter the scopes/parameters appropriate for your provider; the playground does not silently add them.
+
+## Test an API
+
+After receiving a bearer access token, expand **Test an API** below the token results. Enter an HTTPS API URL and select **Send GET request**. The local relay sends `Authorization: Bearer <latest access token>`, including a newly refreshed token when available. This does not use an ID token or an intermediate ID-JAG token, and no saved client secret is loaded or sent to the API.
+
+API status, relay-to-API duration, selected response headers and JSON/plain-text body appear in their own response area. Errors such as 401/403 and redirects are shown as API responses; redirects are never followed. Bodies are read up to 64 KiB and sanitized using the existing bounded trace policy, including token echoes and sensitive fields. Headers such as Set-Cookie and Authorization are excluded.
+
+The request and actual API response join the originating execution trace under **API GET**, without replacing token results. Each flow remembers its URL, expansion and response for this page. **Clear tokens** also clears its API test; switching to another flow or Provider Configuration preserves the other flows' state. URLs and API responses are not saved in connection profiles. Persisted trace data remains redacted.
 
 ## Encrypted profiles
 

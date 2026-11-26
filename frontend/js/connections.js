@@ -6,6 +6,7 @@ import {addTrace} from './components/trace.js';
 export const connectionKeys = ['connectionMode', 'metadataUrl', 'issuer', 'authorizationEndpoint', 'tokenEndpoint', 'clientId', 'clientSecret', 'clientAuth', 'redirectUri', 'discoveryLoadedAt'];
 export let profiles = [], activeProfile = '', loadedMetadataUrl = '', metadataCandidate = null;
 let discoveryRequest = 0, discoveryLoadedAt = '';
+let onConnectionChange = () => {};
 
 export function connectionValue(key) { return $('[data-connection="' + key + '"]')?.value.trim() || ''; }
 export function setConnectionValue(key, value) { const input = $('[data-connection="' + key + '"]'); if (input) input.value = value || ''; }
@@ -25,6 +26,7 @@ export function renderConnectionSummary() {
     ? 'Choose a saved connection or edit connection settings to get started.'
     : (provider || 'Provider not set') + ' · ' + (clientId || 'Client ID not set') + ' · ' +
       (connectionValue('connectionMode') === 'manual' ? 'Manual endpoints' : 'Discovery');
+  onConnectionChange();
 }
 
 export function connectionError(needsAuthorization = false) {
@@ -43,7 +45,7 @@ export function reportError(message) {
   addTrace('Connection error', {error: message});
 }
 export function renderConnectionApplicability() {
-  const needsBrowserRedirect = state.flow === 'oidc' || state.flow === 'threeleg';
+  const needsBrowserRedirect = state.flow === 'authcode';
   for (const key of ['authorizationEndpoint', 'redirectUri']) {
     const input = $('[data-connection="' + key + '"]');
     input.disabled = !needsBrowserRedirect;
@@ -183,7 +185,8 @@ export function restorePendingConnection(pending) {
   discoveryLoadedAt = pending.discoveryLoadedAt || '';
 }
 
-export function bindConnections() {
+export function bindConnections(onChange = () => {}) {
+  onConnectionChange = onChange;
   $('#editConnection').onclick = () => setConnectionEditorOpen($('#connection').hidden);
   $('#closeConnection').onclick = () => {
     setConnectionEditorOpen(false);

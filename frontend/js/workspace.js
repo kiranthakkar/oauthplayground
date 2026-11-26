@@ -3,9 +3,8 @@ import {$, $$} from './dom.js';
 import {state} from './state.js';
 
 export const flowWorkspaces = {
-  oidc: 'playground',
+  authcode: 'playground',
   twoleg: 'playground',
-  threeleg: 'playground',
   idjag: 'exchanges',
   jagaccess: 'exchanges',
 };

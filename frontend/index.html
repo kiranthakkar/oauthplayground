@@ -21,9 +21,8 @@
     <aside class="sidebar">
       <h2 class="eyebrow" id="sidebarHeading">Grant flows</h2>
       <nav id="grantNav" class="flow-nav" aria-label="Grant flows">
-        <button type="button" data-flow="oidc" class="active" aria-current="page">OpenID Connect<span>Authorization Code + PKCE</span></button>
+        <button type="button" data-flow="authcode" class="active" aria-current="page">Authorization Code<span>OAuth / OIDC · Optional PKCE</span></button>
         <button type="button" data-flow="twoleg">Client Credentials<span>Machine-to-machine</span></button>
-        <button type="button" data-flow="threeleg">Authorization Code<span>Custom OAuth + PKCE</span></button>
       </nav>
       <nav id="exchangeNav" class="flow-nav" aria-label="Token exchanges" hidden>
         <button type="button" data-flow="idjag">ID token → ID-JAG<span>Obtain an authorization grant</span></button>
@@ -70,9 +69,29 @@
 <section id="callback" class="card callback" hidden><h2>Callback received</h2><p class="sub" id="callbackText"></p><div class="row"><button class="primary" id="exchange">Exchange code for tokens</button><button class="secondary" id="dismiss">Dismiss</button></div></section>
 
         <section class="request-panel" id="flowForms" aria-label="Request settings">
-<div class="flow active" id="oidc"><h2>OpenID Connect sign-in</h2><p class="sub">Authorization Code with PKCE, state and nonce.</p><div class="fields"><label class="full">OIDC scopes<input data-key="oidcScopes" value="openid" placeholder="openid profile email"></label><label>Nonce<input data-key="nonce" placeholder="Generated automatically"></label><label>Prompt<select data-key="prompt"><option value="">Provider default</option><option selected>login</option><option>consent</option><option>select_account</option></select></label></div><div class="row"><button class="primary authorize">Start OIDC sign-in →</button></div></div>
+<div class="flow active" id="authcode">
+  <h2>Authorization Code</h2>
+  <p class="sub">Choose OAuth or OpenID Connect and whether to use PKCE.</p>
+  <div class="fields">
+    <label>Protocol<select id="authorizationProtocol"><option value="oidc">OpenID Connect (OIDC)</option><option value="oauth">OAuth 2.0</option></select></label>
+    <label>PKCE<select id="authorizationPkce"><option value="s256">Enabled · S256 (recommended)</option><option value="off">Disabled</option></select></label>
+    <label class="full">Scopes<input data-key="scopes" value="openid" placeholder="openid profile email or your API scopes"></label>
+  </div>
+  <p class="hint option-hint" id="authorizationScopesHint"></p>
+  <div class="fields" id="oidcOptions">
+    <label>Nonce<input data-key="nonce" placeholder="Generated automatically"></label>
+    <label>Prompt<select data-key="prompt"><option value="">Provider default</option><option selected>login</option><option>consent</option><option>select_account</option></select></label>
+  </div>
+  <details class="advanced-options"><summary>Additional authorization parameters</summary>
+    <label>Parameters<textarea data-key="extra" placeholder="audience=https://api.example.com&#10;resource=https://api.example.com"></textarea></label>
+  </details>
+  <p class="hint option-hint" id="authorizationPkceHint"></p>
+  <p class="authorization-warning" id="publicClientPkceWarning" role="status" hidden><strong>Not recommended: public client without PKCE.</strong> This request uses neither client authentication nor PKCE protection. Current OAuth security guidance requires PKCE for public clients using Authorization Code. Keep this combination for testing only.</p>
+  <p class="hint option-hint">Client authentication is configured separately in Edit connection. PKCE does not change your client secret or authentication method.</p>
+  <p class="authorization-error" id="authorizationError" role="alert" hidden></p>
+  <div class="row"><button type="button" class="primary authorize" id="startAuthorization">Start OIDC sign-in →</button></div>
+</div>
 <div class="flow" id="twoleg"><h2>2-legged OAuth</h2><p class="sub">Machine-to-machine access using the shared connection.</p><div class="fields"><label class="full">Custom scopes<input data-key="customScopes" value="urn:opc:idm:__myscopes__" placeholder="api.read api.write"></label></div><div class="row"><button class="primary token">Request access token →</button></div></div>
-<div class="flow" id="threeleg"><h2>3-legged OAuth</h2><p class="sub">User-delegated Authorization Code flow with custom scopes.</p><div class="fields"><label class="full">Custom scopes<input data-key="customScopes" value="urn:opc:idm:__myscopes__"></label><label class="full">Additional authorization parameters<textarea data-key="extra" placeholder="audience=https://api.example.com&#10;resource=https://api.example.com"></textarea></label></div><div class="row"><button class="primary authorize">Ask for consent →</button></div></div>
 <div class="flow" id="idjag"><h2>ID token to ID-JAG token</h2><p class="sub">Exchange an ID token using the selected connection.</p><div class="fields"><label class="full">ID token<textarea data-key="idToken" placeholder="Paste the encoded ID token"></textarea></label><label>Scope<input data-key="customScopes"></label><label>Resource<input data-key="resource" placeholder="https://api.example.com/"></label></div><div class="row"><button class="primary" id="exchangeIdJag">Exchange for ID-JAG token →</button></div></div>
 <div class="flow" id="jagaccess"><h2>ID-JAG token to Access token</h2><p class="sub">Select the target domain's connection above before exchanging.</p><div class="fields"><label class="full">ID-JAG token<textarea data-key="idJagToken" placeholder="Paste the encoded ID-JAG token"></textarea></label><label class="full">Scope<input data-key="customScopes"></label></div><div class="row"><button class="primary" id="exchangeJagAccess">Exchange for access token →</button></div></div>
 
@@ -96,7 +115,7 @@
     <details id="traceDrawer">
       <summary><span class="trace-title">Execution trace <span class="hint" id="traceSummary">No requests yet</span></span><span class="pill" id="status" role="status" aria-live="polite">Ready</span></summary>
       <div class="trace-body">
-        <p class="hint">One flow per attempt, with the actual IdP hop and browser relay details. Traces stay in this browser tab.</p>
+        <p class="hint">Token exchanges, refreshes and API calls grouped by flow. Expand a step to inspect the browser and actual upstream hops. Traces stay in this browser tab.</p>
         <details class="trace-guide"><summary>Flow guide</summary><ol class="steps" id="steps"></ol></details>
         <div class="trace-tools"><button type="button" class="secondary" id="copyTrace">Copy trace</button><button type="button" class="secondary" id="clearTrace">Clear trace</button><label class="check-label" title="Reveal browser-side tokens, codes and PKCE values for this page. Credentials and IdP request secrets always stay masked."><input type="checkbox" id="showSecrets"> Reveal tokens &amp; codes</label></div>
         <p class="hint trace-policy">Session-only. Credentials stay masked; revealed values are not saved.</p>

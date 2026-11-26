@@ -14,8 +14,11 @@ PUBLIC_ASSETS = {
     "/js/security/pkce.js": ("js/security/pkce.js", "text/javascript; charset=utf-8"),
     "/js/security/redaction.js": ("js/security/redaction.js", "text/javascript; charset=utf-8"),
     "/js/components/trace.js": ("js/components/trace.js", "text/javascript; charset=utf-8"),
+    "/js/components/api-tester.js": ("js/components/api-tester.js", "text/javascript; charset=utf-8"),
     "/js/components/tokens.js": ("js/components/tokens.js", "text/javascript; charset=utf-8"),
     "/js/playground/flows.js": ("js/playground/flows.js", "text/javascript; charset=utf-8"),
+    "/js/playground/refresh.js": ("js/playground/refresh.js", "text/javascript; charset=utf-8"),
     "/js/playground/requests.js": ("js/playground/requests.js", "text/javascript; charset=utf-8"),
+    "/js/playground/authorization-options.js": ("js/playground/authorization-options.js", "text/javascript; charset=utf-8"),
     "/js/playground/authorization.js": ("js/playground/authorization.js", "text/javascript; charset=utf-8"),
 }

@@ -25,9 +25,8 @@ venv/bin/python server.py
 
 | Flow key | UI flow | Expected response cards |
 | --- | --- | --- |
-| `oidc` | Authorization Code + PKCE | ID token and Access token |
+| `authcode` | Authorization Code: OAuth/OIDC, PKCE on/off | OIDC: ID token and Access token; OAuth: Access token only |
 | `twoleg` | Client Credentials | Access token only |
-| `threeleg` | Custom Authorization Code + PKCE | Access token only |
 | `idjag` | ID token → ID-JAG token (RFC 8693) | ID-JAG token only; it is returned in `access_token` |
 | `jagaccess` | ID-JAG token → Access token (JWT bearer) | Access token only |
 
@@ -35,7 +34,7 @@ venv/bin/python server.py
 
 - Main navigation has Playground, Token Exchanges and Provider Configuration. Provider Configuration is a non-operational placeholder; do not imply provider management exists.
 - Bind flow navigation only through `[data-flow]`, and workspace navigation through `[data-workspace]`. Never bind all `nav button` elements as flows.
-- Keep all five existing flow keys and request semantics. Workspace changes preserve each area's last selected flow, DOM inputs, shared connection and flow-specific results.
+- Keep the four live flow keys. Authorization Code defaults to OIDC with S256 PKCE; protocol and PKCE are independent from client authentication. Accept legacy `oidc`/`threeleg` pending callbacks by restoring them into `authcode`. Workspace changes preserve each area's last selected flow, DOM inputs, shared connection and flow-specific results.
 - Authorization callbacks must select the originating flow and its workspace. Provider Configuration hides protocol controls/results/trace without deleting them; late responses remain associated with their originating flow.
 - The shared connection editor may be collapsed. Closing it preserves edits without saving; connection validation errors open it so their message is visible.
 - Token results appear after the request form. The collapsible bottom trace groups each exchange's browser and actual IdP hops. Derive the IdP observation in Python from the request actually dispatched; never reconstruct it in JavaScript.
@@ -45,6 +44,7 @@ venv/bin/python server.py
 - Clear trace or retention eviction during an in-flight request must not resurrect that entry at completion.
 
 - One shared connection panel supplies provider and client settings to every flow; scopes, nonce, prompt, extra parameters and pasted tokens stay flow-specific.
+- Authorization options (protocol, PKCE, scopes, nonce, prompt and extras) are experiment inputs, never saved profile fields. Snapshot them for callbacks and responses. PKCE off omits challenge/method/verifier; state validation remains mandatory.
 - Discovery is the default connection mode; manual endpoint entry remains available as an advanced mode.
 - Loading a saved profile uses its saved endpoint snapshot and must never automatically refresh discovery.
 - Changed metadata endpoints/issuer require explicit review and acceptance. Changing the metadata URL requires successfully loading it before saving or executing a flow.
@@ -53,7 +53,13 @@ venv/bin/python server.py
 - Token responses are scoped to a flow key in `tokenResultsByFlow`; never reuse a token from another tab.
 - Switching tabs must immediately re-render the response panel for the selected flow. Hide it when that flow has no result.
 - An exchange records the flow that initiated it before the network request, so changing tabs during an in-flight request cannot misfile its response.
-- OIDC keeps both token cards. Every other flow hides the ID-token card. The `idjag` flow relabels the `access_token` card to **ID-JAG token**.
+- The latest Authorization Code result's protocol snapshot controls its cards: OIDC keeps both; OAuth hides the ID-token card. Changing controls must not relabel an earlier result. Every other flow hides the ID-token card. The `idjag` flow relabels the `access_token` card to **ID-JAG token**.
+- A returned refresh token adds a masked card and manual refresh action. Bind refresh to the issuing connection snapshot, never current editor values. Keep refresh tokens/credentials in page memory only, outside profiles and browser persistence.
+- Refresh uses the standard refresh_token grant with the original client authentication and no authorization code or PKCE verifier. Rotate on replacement; retain the old refresh token when omitted. Do not carry an absent ID token forward as newly issued.
+- Refresh failures preserve prior tokens; invalid_grant or a malformed successful response requires new authorization. Suppress concurrent refresh clicks; clear/new results must not be overwritten by a late refresh. Append refresh attempts to the originating trace group.
+- Test an API is a collapsed GET-only section below token results, available only for bearer access tokens, never ID tokens or intermediate ID-JAG tokens. Use the active flow's latest access token at dispatch, including after refresh.
+- API URL, response and expansion state are scoped to each flow in page memory. Clear tokens also clears that flow's API test; a late API response must not revive it. API responses never overwrite token responses.
+- The /api/test-api relay requires HTTPS and sends only a Bearer header plus normal Accept headers; it never loads saved credentials or follows redirects. Bound response reads and sanitize token echoes, sensitive query values and private headers. Record the actual API hop in the originating trace group, labelled API rather than IdP.
 - Token display/copy controls operate on the active flow's latest result. JWT decoding is local only and does not verify a signature.
 - Trace persistence is redacted regardless of the reveal control, including legacy sessions loaded from storage. Retain at most 100 flow/event entries, 20 exchanges per authorization attempt and 512 KiB of serialized history; bound large values/details.
 - The explicit reveal control may show browser-side transient values and returned OAuth token fields in page memory only. Client secrets, private keys and real Authorization headers always stay masked. Backend IdP request secrets/assertions and other sanitized provider detail are never restored from raw payloads.

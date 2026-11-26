@@ -2,6 +2,7 @@ import {$, setStatus} from '../dom.js';
 import {state} from '../state.js';
 import {postJson} from '../api.js';
 import {beginExchangeTrace, finishExchangeTrace} from '../components/trace.js';
+import {connectionKeys} from '../connections.js';
 import {showTokenResult} from '../components/tokens.js';
 
 function includeReturnedTokens(provider, body) {
@@ -16,18 +17,20 @@ function includeReturnedTokens(provider, body) {
   return {...provider,response:{...provider.response,body:{...safeBody,...transient}}};
 }
 
-export async function requestToken(config, params, relayPath = '/api/token', endpointPayload = {}) {
+export async function requestToken(config, params, relayPath = '/api/token', endpointPayload = {}, {publish = true} = {}) {
   const requestFlow = config.flow || state.flow;
   if (params.grant_type === 'authorization_code' && !params.code) {
-    showTokenResult(400, {error:'No authorization code was available to exchange.'}, requestFlow);
+    showTokenResult(400, {error:'No authorization code was available to exchange.'}, requestFlow, config);
     return;
   }
   const id = crypto.randomUUID(), started = performance.now();
+  const context = {...config,traceFlowId:config.traceFlowId || id,
+    connection:Object.fromEntries([...connectionKeys,'profileId'].map(key => [key,config[key] || '']))};
   const button = $('#exchange');
   button.disabled = true;
   setStatus('Requesting token');
   const payload = {...config,...endpointPayload,params};
-  beginExchangeTrace({id,flow:requestFlow,endpoint:config.tokenEndpoint,url:relayPath,body:payload,parentId:config.traceFlowId});
+  context.traceFlowId = beginExchangeTrace({id,flow:requestFlow,endpoint:config.tokenEndpoint,url:relayPath,body:payload,parentId:config.traceFlowId,protocol:config.protocol,pkce:config.pkce});
   let relayStatus = 0;
   try {
     const response = await postJson(relayPath, payload, {'X-Playground-Trace':'1','X-Playground-Execution':id});
@@ -44,15 +47,18 @@ export async function requestToken(config, params, relayPath = '/api/token', end
     if (!body || typeof body !== 'object') body = {raw:body};
     finishExchangeTrace(id,{status:response.status,body,provider,durationMs:performance.now()-started});
     setStatus(response.ok ? 'Token received' : 'Token request failed');
-    showTokenResult(response.status,body,requestFlow);
+    if (publish) showTokenResult(response.status,body,requestFlow,context);
     if (response.ok && params.grant_type === 'authorization_code') {
       $('#callback').hidden = true;
       sessionStorage.removeItem('oauth-playground-pending');
       history.replaceState({},'',location.pathname);
     }
+    return {status:response.status,body,ok:response.ok,traceFlowId:context.traceFlowId};
   } catch (error) {
     setStatus('Token request failed');
     finishExchangeTrace(id,{status:relayStatus,error:error.message,durationMs:performance.now()-started});
-    showTokenResult(0,{error:error.message},requestFlow);
+    const body = {error:error.message};
+    if (publish) showTokenResult(0,body,requestFlow,context);
+    return {status:0,body,ok:false,traceFlowId:context.traceFlowId};
   } finally { button.disabled = false; }
 }

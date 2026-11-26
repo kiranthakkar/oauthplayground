@@ -184,3 +184,23 @@ input[type="checkbox"] { display: inline-block; width: 16px; height: 16px; margi
 .trace-flow-label { flex: 1; }
 .trace-guide { margin-top: 12px; }
 .trace-guide > summary { color: var(--muted); font-size: 12px; }
+
+.option-hint { margin-top: 10px; }
+.advanced-options { margin-top: 20px; }
+.advanced-options > summary { color: var(--muted); font-size: 12px; }
+.advanced-options > label { margin-top: 12px; }
+
+.authorization-error { margin-top: 14px; color: #ffb8c9; font-size: 12px; }
+
+.authorization-warning { margin-top: 14px; padding: 12px 14px; border: 1px solid #8c682c; border-radius: 8px; background: #302617; color: #ffda92; font-size: 12px; }
+
+.refresh-card { margin-top: 16px; }
+.refresh-card .hint { margin-top: 12px; overflow-wrap: anywhere; }
+
+.api-tester { margin-top: 20px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); }
+.api-tester > details > summary { padding: 16px; font-weight: 600; }
+.api-tester > details > summary .hint { margin-left: 10px; font-weight: 400; }
+.api-test-body { padding: 0 16px 16px; min-width: 0; }
+.api-test-body > label, .api-test-body > section { margin-top: 16px; }
+.api-test-body .hint { margin-top: 10px; overflow-wrap: anywhere; }
+.api-response-headers { margin-top: 12px; }

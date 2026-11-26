@@ -10,6 +10,7 @@ from backend.connections.storage import ProfileStore
 from backend.http.routes import PUBLIC_ASSETS
 from backend.oauth.discovery import discover_provider
 from backend.oauth.grants import build_token_request
+from backend.resources.service import test_api
 from backend.settings import FRONTEND
 from backend.shared.errors import SecretStoreNotInitialized
 from backend.shared.transport import send_token_request
@@ -85,6 +86,8 @@ class PlaygroundHandler(BaseHTTPRequestHandler):
         return self.serve_asset()
 
     def do_POST(self):
+        if self.path == "/api/test-api":
+            return self.test_api()
         if self.path == "/api/discovery":
             try:
                 payload = self.read_body()
@@ -129,6 +132,21 @@ class PlaygroundHandler(BaseHTTPRequestHandler):
             else:
                 message = str(error)
             self.send_token_result(400, {"error": message}, trace)
+
+    def test_api(self):
+        observation = TokenTrace(self.headers.get("X-Playground-Execution"), target="API")
+        trace = observation if self.headers.get("X-Playground-Trace") == "1" else None
+        try:
+            result = test_api(self.read_body(), observation)
+            return self.send_token_result(200, result, trace)
+        except (ValueError, OSError) as error:
+            if observation.provider["outcome"] == "not_sent":
+                observation.local_failure()
+                status, message = 400, str(error)
+            else:
+                status = 502
+                message = observation.provider.get("error", {}).get("message", "The API request failed.")
+            return self.send_token_result(status, {"error": message}, trace)
 
     def send_token_result(self, status, result, trace):
         # Opt-in envelope keeps trace metadata outside provider JSON and leaves

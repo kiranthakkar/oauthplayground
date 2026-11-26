@@ -4,7 +4,7 @@ import {redact} from '../security/redaction.js';
 
 const storageKey = 'oauth-playground-trace';
 const maxEntries = 100, maxExchanges = 20, maxEntryChars = 64000, maxSessionBytes = 512 * 1024;
-const flowLabels = {oidc:'OpenID Connect',twoleg:'Client Credentials',threeleg:'Authorization Code',idjag:'ID token → ID-JAG',jagaccess:'ID-JAG → Access token'};
+const flowLabels = {authcode:'Authorization Code',oidc:'OpenID Connect',twoleg:'Client Credentials',threeleg:'Authorization Code',idjag:'ID token → ID-JAG',jagaccess:'ID-JAG → Access token'};
 const saved = readSession(storageKey, []);
 let trace = Array.isArray(saved) ? saved.filter(entry => entry && typeof entry === 'object' && (entry.type !== 'flow' || (typeof entry.id === 'string' && Array.isArray(entry.exchanges) && entry.exchanges.every(exchange => exchange && typeof exchange === 'object')))).slice(-maxEntries).map(entry => redact(entry, '', false)) : [];
 
@@ -49,9 +49,11 @@ function createFlow(id, flow, endpoint = '') {
 }
 function findFlow(id) { return trace.find(entry => entry.type === 'flow' && entry.id === id); }
 
-export function beginAuthorizationTrace(flow, endpoint, request) {
+export function beginAuthorizationTrace(flow, endpoint, request, options = {}) {
   const id = crypto.randomUUID();
   const entry = createFlow(id, flow, endpoint);
+  entry.protocol = options.protocol;
+  entry.pkce = options.pkce;
   entry.frontChannel = {request};
   changed();
   return id;
@@ -62,11 +64,13 @@ export function recordAuthorizationCallback(id, flow, callback) {
   changed();
   return entry.id;
 }
-export function beginExchangeTrace({id,flow,endpoint,url,body,parentId}) {
+export function beginExchangeTrace({id,flow,endpoint,url,body,parentId,protocol,pkce,operation}) {
   const entry = findFlow(parentId) || createFlow(id,flow,endpoint);
-  entry.exchanges.push({id,at:new Date().toISOString(),outcome:'pending',browser:{request:{method:'POST',url,body}},provider:null});
+  if (flow === 'authcode') { entry.protocol = protocol; entry.pkce = pkce; }
+  entry.exchanges.push({id,operation,grantType:body?.params?.grant_type,at:new Date().toISOString(),outcome:'pending',browser:{request:{method:'POST',url,body}},provider:null});
   entry.exchanges = entry.exchanges.slice(-maxExchanges);
   changed();
+  return entry.id;
 }
 export function finishExchangeTrace(id, {status,body,provider,durationMs,error}) {
   const entry = trace.find(item => item.type === 'flow' && item.exchanges?.some(exchange => exchange.id === id));
@@ -80,7 +84,7 @@ export function finishExchangeTrace(id, {status,body,provider,durationMs,error})
   // IdP response detail comes from the backend's sanitized observation. Keep
   // the browser result here only when that hop was not observed/not dispatched.
   if (exchange.browser.response && !provider?.response) exchange.browser.response.body = body;
-  if (provider?.request?.url) entry.endpoint = provider.request.url;
+  if (provider?.request?.url && exchange.operation !== 'api') entry.endpoint = provider.request.url;
   changed();
 }
 
@@ -91,8 +95,9 @@ function outcome(exchange) {
   if (!exchange) return '';
   const provider = exchange.provider;
   if (exchange.outcome === 'success') return 'HTTP ' + (provider.response?.status ?? '?');
-  if (exchange.outcome === 'http_error') return 'IdP HTTP ' + (provider.response?.status ?? '?');
-  return {pending:'In progress',not_sent:'IdP not contacted',network_error:'IdP connection failed',invalid_response:'Unreadable IdP response',relay_error:'Relay connection failed',unobserved:'IdP trace unavailable'}[exchange.outcome] || 'Trace unavailable';
+  if (exchange.outcome === 'http_error') return (exchange.operation === 'api' ? 'API HTTP ' : 'IdP HTTP ') + (provider.response?.status ?? '?');
+  const target = exchange.operation === 'api' ? 'API' : 'IdP';
+  return {pending:'In progress',not_sent:target + ' not contacted',network_error:target + ' connection failed',invalid_response:'Unreadable ' + target + ' response',relay_error:'Relay connection failed',unobserved:target + ' trace unavailable'}[exchange.outcome] || 'Trace unavailable';
 }
 function groupOutcome(entry, latest) {
   if (latest) return outcome(latest);
@@ -108,26 +113,27 @@ export function renderTrace() {
   }
   function renderExchange(exchange, key, numbered) {
     const provider = exchange.provider;
+    const target = exchange.operation === 'api' ? 'API' : 'IdP';
     let primary;
     if (provider?.request) {
       const request = provider.request;
-      primary = '<section class="trace-hop"><div class="trace-hop-heading"><strong>Local relay → IdP</strong><span>' + esc(ms(provider.durationMs)) + '</span></div>' +
+      primary = '<section class="trace-hop"><div class="trace-hop-heading"><strong>Local relay → ' + target + '</strong><span>' + esc(ms(provider.durationMs)) + '</span></div>' +
         '<p class="trace-endpoint">' + esc(request.method + ' ' + request.url) + '</p>' +
-        '<p class="hint">Client authentication: ' + esc({basic:'HTTP Basic',body:'Request body',none:'None (public client)'}[provider.authentication] || 'Unspecified') + '</p>' +
+        '<p class="hint">' + (target === 'API' ? 'Authorization: Bearer access token' : 'Client authentication: ' + esc({basic:'HTTP Basic',body:'Request body',none:'None (public client)'}[provider.authentication] || 'Unspecified')) + '</p>' +
         details(key + ':provider-request','Request',pre(request)) +
         (provider.response ? details(key + ':provider-response','Response · HTTP ' + esc(provider.response.status),pre(provider.response)) : '') +
         (provider.error ? '<p class="trace-note">' + esc(provider.error.message) + '</p>' : '') + '</section>';
     } else {
-      primary = '<p class="trace-note">' + esc(exchange.outcome === 'not_sent' ? 'Local validation or storage stopped this request. No IdP request was sent.' : exchange.outcome === 'pending' ? 'Waiting for the local relay and IdP observations.' : exchange.outcome === 'relay_error' ? 'The browser could not obtain a relay response. Whether an IdP request was sent is unknown.' : 'This relay response did not include an IdP observation. Only the browser hop is available.') + '</p>';
+      primary = '<p class="trace-note">' + esc(exchange.outcome === 'not_sent' ? 'Local validation or storage stopped this request. No ' + target + ' request was sent.' : exchange.outcome === 'pending' ? 'Waiting for the local relay and ' + target + ' observations.' : exchange.outcome === 'relay_error' ? 'The browser could not obtain a relay response. Whether an ' + target + ' request was sent is unknown.' : 'This relay response did not include an ' + target + ' observation. Only the browser hop is available.') + '</p>';
     }
     const browser = details(key + ':browser','Browser → Local relay <span class="hint">' + esc(ms(exchange.browser?.durationMs)) + '</span>',pre(exchange.browser));
     const content = primary + browser;
-    return numbered ? details(key,'Token exchange ' + numbered + ' · ' + esc(outcome(exchange)),content,'trace-attempt') : content;
+    return numbered ? details(key,(exchange.operation === 'api' ? 'API GET ' : exchange.grantType === 'refresh_token' ? 'Refresh access token ' : 'Token exchange ') + numbered + ' · ' + esc(outcome(exchange)),content,'trace-attempt') : content;
   }
   function renderFlow(entry) {
     const exchanges = Array.isArray(entry.exchanges) ? entry.exchanges : [];
     const latest = exchanges.at(-1);
-    const label = flowLabels[entry.flow] || 'Token exchange';
+    const label = (flowLabels[entry.flow] || 'Token exchange') + (entry.flow === 'authcode' ? ' · ' + (entry.protocol === 'oauth' ? 'OAuth' : 'OIDC') + ' · PKCE ' + (entry.pkce === false ? 'off' : 'S256') : '');
     const timing = ms(latest?.browser?.durationMs);
     const at = new Date(entry.at);
     const time = Number.isNaN(at.getTime()) ? '' : at.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'});

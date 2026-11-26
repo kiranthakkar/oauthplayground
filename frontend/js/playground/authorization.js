@@ -3,21 +3,43 @@ import {state} from '../state.js';
 import {readSession} from '../session.js';
 import {random, challenge} from '../security/pkce.js';
 import {connectionError, reportError, restorePendingConnection, renderConnectionMode} from '../connections.js';
-import {fields, selectFlow, steps} from './flows.js';
+import {fields, selectFlow, renderFlowGuide} from './flows.js';
+import {normalizePendingAuthorization, restoreAuthorizationOptions} from './authorization-options.js';
 import {requestToken} from './requests.js';
-import {beginAuthorizationTrace, recordAuthorizationCallback} from '../components/trace.js';
+import {addTrace, beginAuthorizationTrace, recordAuthorizationCallback} from '../components/trace.js';
+
+function authorizationError(message) {
+  $('#authorizationError').textContent = message;
+  $('#authorizationError').hidden = false;
+  setStatus('Check authorization options');
+  addTrace('Authorization request blocked',{error:message});
+}
 
 export async function startAuthorization() {
+  $('#authorizationError').hidden = true;
+  $('#authorizationError').textContent = '';
   const error = connectionError(true);
   if (error) return reportError(error);
-  const config = fields(), verifier = random(), state = random(), nonce = config.nonce || random();
+  const config = fields();
+  if (config.flow !== 'authcode') return;
+  if (config.protocol === 'oauth' && config.scopes.split(/\s+/).includes('openid')) {
+    return authorizationError('Choose OpenID Connect to use the openid scope.');
+  }
+  const oauthState = random();
+  const verifier = config.pkce ? random() : undefined;
+  const nonce = config.protocol === 'oidc' ? config.nonce || random() : undefined;
   try {
     const url = new URL(config.authorizationEndpoint);
     if (url.protocol !== 'https:') throw new Error('An HTTPS authorization endpoint is required.');
-    const parameters = {response_type:'code',client_id:config.clientId,redirect_uri:config.redirectUri,scope:config.scopes,state,code_challenge:await challenge(verifier),code_challenge_method:'S256'};
-    if (config.flow === 'oidc') parameters.nonce = nonce;
+    for (const key of ['code_challenge','code_challenge_method','code_verifier','nonce','prompt']) url.searchParams.delete(key);
+    const parameters = {response_type:'code',client_id:config.clientId,redirect_uri:config.redirectUri,scope:config.scopes,state:oauthState};
+    if (config.pkce) {
+      parameters.code_challenge = await challenge(verifier);
+      parameters.code_challenge_method = 'S256';
+    }
+    if (config.protocol === 'oidc') parameters.nonce = nonce;
     if (config.prompt) parameters.prompt = config.prompt;
-    const protectedKeys = new Set(['response_type','client_id','redirect_uri','state','nonce','code_challenge','code_challenge_method']);
+    const protectedKeys = new Set(['response_type','client_id','redirect_uri','scope','state','nonce','code_challenge','code_challenge_method','code_verifier']);
     for (const line of config.extra.split(/\n+/).filter(Boolean)) {
       const [key,...parts] = line.split('=');
       if (!key.trim() || !parts.length) throw new Error('Additional parameters must use key=value.');
@@ -25,29 +47,32 @@ export async function startAuthorization() {
       parameters[key.trim()] = parts.join('=').trim();
     }
     for (const [key,value] of Object.entries(parameters)) url.searchParams.set(key,value);
-    const traceFlowId = beginAuthorizationTrace(config.flow,config.tokenEndpoint,{method:'GET',url:url.href,parameters});
-    sessionStorage.setItem('oauth-playground-pending', JSON.stringify({...config,verifier,state,nonce,traceFlowId}));
+    const traceFlowId = beginAuthorizationTrace(config.flow,config.tokenEndpoint,{method:'GET',url:url.href,parameters},{protocol:config.protocol,pkce:config.pkce});
+    const pending = {...config,state:oauthState,traceFlowId};
+    if (config.pkce) pending.verifier = verifier;
+    if (config.protocol === 'oidc') pending.nonce = nonce;
+    sessionStorage.setItem('oauth-playground-pending', JSON.stringify(pending));
     setStatus('Redirecting');
     location.assign(url.href);
-  } catch (error) { reportError(error.message); }
+  } catch (error) { authorizationError(error.message); }
 }
-
 export function handleCallback() {
   const query = new URLSearchParams(location.search);
-  const pending = readSession('oauth-playground-pending',null);
+  const pending = normalizePendingAuthorization(readSession('oauth-playground-pending',null));
   if (query.has('code') || query.has('error')) {
     $('#callback').hidden = false;
     const valid = Boolean(pending && query.get('state') === pending.state);
     if (pending) {
       restorePendingConnection(pending);
-      if (steps[pending.flow]) selectFlow(pending.flow);
-      const scopeInput = $('#' + state.flow + ' [data-key="' + (state.flow === 'oidc' ? 'oidcScopes' : 'customScopes') + '"]');
-      if (scopeInput) scopeInput.value = pending.scopes || '';
+      restoreAuthorizationOptions(pending);
+      selectFlow('authcode');
       renderConnectionMode();
+      renderFlowGuide();
     }
-    const exchangeable = valid && Boolean(query.get('code')) && !query.has('error');
+    const verifierAvailable = pending && (!pending.pkce || typeof pending.verifier === 'string' && Boolean(pending.verifier));
+    const exchangeable = valid && Boolean(query.get('code')) && !query.has('error') && verifierAvailable;
     $('#exchange').hidden = !exchangeable;
-    $('#callbackText').textContent = query.has('error') ? 'Provider returned ' + query.get('error') + ': ' + (query.get('error_description') || '') : exchangeable ? 'Authorization code received. State validated.' : 'State mismatch or no pending authorization. Exchange blocked.';
+    $('#callbackText').textContent = query.has('error') ? 'Provider returned ' + query.get('error') + ': ' + (query.get('error_description') || '') : exchangeable ? 'Authorization code received. State validated.' : valid && !verifierAvailable ? 'PKCE verifier is missing. Restart authorization.' : 'State mismatch or no pending authorization. Exchange blocked.';
     const traceFlowId = recordAuthorizationCallback(pending?.traceFlowId,pending?.flow || state.flow,{parameters:Object.fromEntries(query),stateValid:valid});
     if (pending) {
       pending.traceFlowId = traceFlowId;
@@ -55,7 +80,9 @@ export function handleCallback() {
     }
     $('#exchange').onclick = () => {
       if (!exchangeable) return;
-      requestToken(pending,{grant_type:'authorization_code',code:query.get('code'),redirect_uri:pending.redirectUri,code_verifier:pending.verifier});
+      const params = {grant_type:'authorization_code',code:query.get('code'),redirect_uri:pending.redirectUri};
+      if (pending.pkce) params.code_verifier = pending.verifier;
+      return requestToken(pending,params);
     };
   }
   $('#dismiss').onclick = () => {

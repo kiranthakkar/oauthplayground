@@ -5,11 +5,12 @@ from urllib.parse import parse_qsl, quote, quote_plus, urlencode, urlsplit, urlu
 from uuid import uuid4
 
 SENSITIVE = re.compile(r"secret|token|authorization|verifier|code|nonce|assertion|password|private.?key", re.I)
-RESPONSE_HEADERS = ("Content-Type", "Cache-Control", "Pragma", "WWW-Authenticate", "Retry-After", "X-Request-ID", "opc-request-id", "Location")
+RESPONSE_HEADERS = ("Content-Type", "Cache-Control", "Pragma", "WWW-Authenticate", "Retry-After", "X-Request-ID", "opc-request-id", "Location", "ETag", "Last-Modified", "Allow", "Content-Length")
 
 
 class TokenTrace:
-    def __init__(self, execution_id):
+    def __init__(self, execution_id, target="IdP"):
+        self.target = target
         self.id = execution_id if re.fullmatch(r"[A-Za-z0-9-]{1,80}", execution_id or "") else str(uuid4())
         self.provider = {"outcome": "not_sent", "request": None, "response": None, "durationMs": None}
         self._private = set()
@@ -56,7 +57,7 @@ class TokenTrace:
             if SENSITIVE.search(key):
                 self.protect(value)
         parameters = {}
-        for key, value in parse_qsl(request.data.decode(), keep_blank_values=True):
+        for key, value in parse_qsl((request.data or b"").decode(), keep_blank_values=True):
             if SENSITIVE.search(key):
                 self.protect(value)
             if key in parameters:
@@ -95,11 +96,11 @@ class TokenTrace:
         received = self.provider["response"] is not None
         self.provider.update({
             "outcome": "invalid_response" if received else "network_error",
-            "error": {"message": "The IdP response could not be read." if received else "No IdP response was received; the connection failed or timed out."},
+            "error": {"message": f"The {self.target} response could not be read." if received else f"No {self.target} response was received; the connection failed or timed out."},
         })
 
     def local_failure(self, category="local_validation"):
-        self.provider["error"] = {"category": category, "message": "The local relay stopped the request before contacting the IdP."}
+        self.provider["error"] = {"category": category, "message": f"The local relay stopped the request before contacting the {self.target}."}
 
     def envelope(self, status, body):
         return {"playgroundTrace": {"version": 1, "id": self.id, "provider": self.provider},

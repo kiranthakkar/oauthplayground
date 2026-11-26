@@ -309,6 +309,24 @@ class ConnectionTests(RelayTestCase):
                 self.assertIn(expected, provider.call_args.args[0].data)
                 self.assertEqual(provider.call_args.args[0].full_url, CONNECTION["tokenEndpoint"])
 
+    def test_authorization_code_pkce_variants_keep_client_auth_independent(self):
+        from urllib.parse import parse_qs
+        for pkce in (False, True):
+            for authentication in ("none", "basic", "body"):
+                params = {"grant_type": "authorization_code", "code": "synthetic-code", "redirect_uri": CONNECTION["redirectUri"]}
+                if pkce:
+                    params["code_verifier"] = "synthetic-verifier"
+                with self.subTest(pkce=pkce, authentication=authentication), patch.object(transport, "urlopen", return_value=ProviderResponse(b'{"access_token":"synthetic-access"}')) as provider:
+                    self.assertEqual(self.call("/api/token", {**CONNECTION, "clientAuth": authentication, "params": params})[0], 200)
+                request = provider.call_args.args[0]
+                form = parse_qs(request.data.decode())
+                self.assertEqual("code_verifier" in form, pkce)
+                if pkce:
+                    self.assertEqual(form["code_verifier"], ["synthetic-verifier"])
+                self.assertEqual(request.get_header("Authorization") is not None, authentication == "basic")
+                self.assertEqual("client_secret" in form, authentication == "body")
+                self.assertEqual("client_id" in form, authentication != "basic")
+
     def test_project_files_are_not_served(self):
         for path in ("/server.py", "/profiles.json", "/appconfig", "/.agentsafe/config", "/requirements.txt", "/README.md", "/.venv-oauthplayground/pyvenv.cfg",
                      "/backend/connections/storage.py", "/backend/http/routes.py", "/frontend/index.html",

@@ -24,7 +24,7 @@ Shared hosting, customer tenancy, remote access, centralized user accounts and t
 
 ## Current baseline
 
-`server.py` starts the server. `backend/http/` handles API routing and explicitly allowed public assets; `backend/oauth/` handles discovery and request construction; `backend/connections/` handles the existing profile schema and storage; `backend/shared/` handles transport and common helpers. `frontend/index.html`, `frontend/styles/app.css` and native modules under `frontend/js/` contain the existing UI and browser behavior. The app currently supports OIDC Authorization Code with PKCE, custom OAuth Authorization Code with PKCE, Client Credentials, ID token to ID-JAG and ID-JAG to access token.
+`server.py` starts the server. `backend/http/` handles API routing and explicitly allowed public assets; `backend/oauth/` handles discovery and request construction; `backend/connections/` handles the existing profile schema and storage; `backend/shared/` handles transport and common helpers. `frontend/index.html`, `frontend/styles/app.css` and native modules under `frontend/js/` contain the existing UI and browser behavior. The app currently supports one Authorization Code flow with OAuth/OIDC and optional S256 PKCE, Client Credentials, ID token to ID-JAG and ID-JAG to access token.
 
 AgentSafe stores encrypted connection configuration in `appconfig`; `profiles.json` contains profile metadata only. The application already has isolated backend and frontend regression checks. Preserve the current behavior during module extraction, including the Clear tokens action, callback validation, per-flow results and discovery review rules in `AGENTS.md`.
 
@@ -40,7 +40,7 @@ The initial standalone UI mockup was removed after the workspace UI was implemen
 
 Playground and Token Exchanges share a compact connection selector and connection editor. Full endpoint and credential forms should not permanently dominate the workspace. Relevant fields depend on the selected operation; inactive fields retain their values. Discovery endpoints remain read-only unless manual mode is selected.
 
-The current workspace retains separate OpenID Connect and custom OAuth Authorization Code screens to preserve all five existing flows. Combining them through an explicit protocol mode is deferred. Pending callbacks restore the original flow and its Playground workspace.
+The workspace uses one `authcode` screen with explicit OAuth/OIDC and PKCE on/off controls, defaulting to OIDC with S256. Client authentication remains a shared connection setting. Authorization options are experiment state, not profile data. Pending callbacks and results retain the original protocol/PKCE snapshot; legacy `oidc`/`threeleg` callbacks restore into this screen. OIDC results show both token cards; OAuth results show the access-token card. Device Authorization remains a future addition.
 
 Provider environments and OAuth clients are managed through the shared connection editor and the environment context in Provider Configuration. A separate top-level Connections area can be reconsidered if these controls become crowded; it is not part of the initial three-area shell.
 
@@ -255,3 +255,19 @@ Each phase ends with working checks and a reviewable change. Do not combine migr
 - Configuration writes have a concrete target, reviewable plan and accurate outcome, including partial/ambiguous results.
 - Existing local profiles and current security invariants survive refactoring and later migrations.
 - The application remains straightforward to run locally and its implementation files remain inaccessible through the HTTP server.
+
+
+## Implemented manual refresh
+
+Refresh is a standard protocol operation rather than a provider adapter. `playground/refresh.js` coordinates the refresh grant through the existing relay/trace transport; the result component owns its masked token card. Tokens and an allowlisted issuing-connection snapshot live only in the per-flow page-memory result, never in connection profiles or browser persistence. The original client authentication is used independently of PKCE.
+
+A refresh response replaces the current token response, retaining the previous refresh token only when no replacement is returned. An absent ID token is not carried forward. Failure preserves prior tokens; invalid_grant or a malformed success disables reuse until a new authorization. Identity guards prevent late refresh responses from reviving cleared tokens or replacing a newer authorization result. Refreshes have individual execution IDs within the originating trace group, including both observed hops. Provider-specific offline-access requirements remain explicit scopes/advanced authorization parameters.
+
+
+## Implemented protected resource testing
+
+The collapsed Test an API panel is a separate response area below token results. `components/api-tester.js` owns per-flow URLs, expansion, API responses and in-flight guards; application wiring supplies lookup of the latest token result. The panel accepts only GET and bearer access tokens, including refreshed tokens; ID tokens and intermediate ID-JAG tokens are excluded. API responses never replace token results. Clearing a flow's tokens clears its API state and prevents late responses from reviving it.
+
+The `/api/test-api` route delegates to `backend/resources/service.py`. It validates HTTPS URLs, constructs a GET with only the supplied bearer token and Accept header, and reuses the no-redirect transport. No profile/KMS credentials are resolved. Reads are bounded at 64 KiB; returned body and selected headers use the existing bounded sanitizer, including literal bearer echoes. API HTTP status is carried inside the result while a successful relay operation uses HTTP 200. Validation and network failures use relay error statuses.
+
+API calls have individual execution IDs within the token's trace group. Shared trace observations handle bodyless GETs and API-specific error wording. Browser and actual relay-to-API details remain distinct from token/IdP exchanges, and an API destination never overwrites the group's original token endpoint.

@@ -27,6 +27,32 @@ class TokenTraceTests(RelayTestCase):
                             "Authorization": "must-not-return"}
         return response
 
+    def test_refresh_grant_authentication_rotation_and_trace_redaction(self):
+        from urllib.parse import parse_qs
+        for authentication in ("none", "basic", "body"):
+            with self.subTest(authentication=authentication), patch.object(
+                transport, "urlopen", return_value=self.response(
+                    b'{"access_token":"refreshed-access","refresh_token":"rotated-refresh","expires_in":3600}'
+                )
+            ) as provider:
+                status, envelope = self.traced({
+                    "clientAuth": authentication,
+                    "params": {"grant_type": "refresh_token", "refresh_token": "original-refresh"}
+                })
+            self.assertEqual(status, 200)
+            form = parse_qs(provider.call_args.args[0].data.decode())
+            self.assertEqual(form["grant_type"], ["refresh_token"])
+            self.assertEqual(form["refresh_token"], ["original-refresh"])
+            self.assertNotIn("code_verifier", form)
+            self.assertNotIn("code", form)
+            self.assertEqual("client_secret" in form, authentication == "body")
+            self.assertEqual(provider.call_args.args[0].get_header("Authorization") is not None, authentication == "basic")
+            self.assertEqual(envelope["result"]["body"]["refresh_token"], "rotated-refresh")
+            observation = envelope["playgroundTrace"]["provider"]
+            self.assertEqual(observation["request"]["parameters"]["refresh_token"], "[redacted]")
+            for value in ("original-refresh", "rotated-refresh", CONNECTION["clientSecret"]):
+                self.assertNotIn(value, json.dumps(observation))
+
     def test_saved_basic_secret_used_upstream_never_appears_in_trace(self):
         self.save()
         with patch.object(transport, "urlopen", return_value=self.response()) as provider:
