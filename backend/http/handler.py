@@ -13,6 +13,7 @@ from backend.oauth.grants import build_token_request
 from backend.oauth.device import build_device_authorization_request
 from backend.resources.service import test_api
 from backend.settings import FRONTEND
+from backend.http.provider_routes import handle as handle_provider
 from backend.shared.errors import SecretStoreNotInitialized
 from backend.shared.transport import send_token_request
 from backend.shared.tracing import TokenTrace
@@ -68,6 +69,8 @@ class PlaygroundHandler(BaseHTTPRequestHandler):
         return self.serve_asset(head=True)
 
     def do_GET(self):
+        if urlsplit(self.path).path == "/api/providers":
+            return handle_provider(self)
         path = urlsplit(self.path).path
         if path == "/api/secrets-status":
             try:
@@ -87,6 +90,8 @@ class PlaygroundHandler(BaseHTTPRequestHandler):
         return self.serve_asset()
 
     def do_POST(self):
+        if self.path.startswith("/api/providers/"):
+            return handle_provider(self)
         if self.path == "/api/test-api":
             return self.test_api()
         if self.path == "/api/discovery":

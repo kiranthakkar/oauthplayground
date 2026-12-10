@@ -7,8 +7,8 @@ def exchange_parameters(path, payload):
         if not isinstance(id_token, str) or not id_token:
             raise ValueError("An ID token is required for ID-JAG token exchange.")
         audience = payload.get("audience", "")
-        if not isinstance(audience, str) or not audience.strip() or any(char.isspace() for char in audience.strip()):
-            raise ValueError("One audience identifying the target authorization server is required.")
+        if not isinstance(audience, str) or any(char.isspace() for char in audience.strip()):
+            raise ValueError("Audience must be a single identifier when provided.")
         params = {
             "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
             "requested_token_type": "urn:ietf:params:oauth:token-type:id-jag",

@@ -1,0 +1,143 @@
+"""Capability-specific trusts, narrow SCIM updates, and preservation under shared use."""
+import copy
+import json
+import unittest
+from unittest.mock import patch
+from backend.providers.adapters import _trust_capabilities as capabilities
+from backend.providers.adapters.oci_iam import trust_view
+from backend.providers.errors import ProviderError
+from backend.providers.service import ProviderService
+from test_providers import FakeManagement, ENVS, Response
+from test_directional_trust import edit
+
+
+def jwt_edit(capability='jwt-oauth'):
+    return {'capability':capability,'baseline':None,
+      'common':{'name':'JWT trust','issuer':'https://issuer.example/','active':True,'description':'A reviewed shared trust'},
+      'verification':{'keyMethod':'endpoint','publicKeyEndpoint':'https://issuer.example/keys','publicCertificate':''},
+      'settings':{'oauthClients':['keep','remove'],'clientClaimName':'aud','clientClaimValues':['partner audience'],
+        'subjectClaimName':'sub','subjectMappingAttribute':'userName','allowImpersonation':False,
+        'impersonationServiceUsers':[],'impersonatingResource':'','claimValidations':[],
+        'claimPropagations':[],'accountId':'','clockSkewSeconds':''}}
+
+class CapabilityTests(unittest.TestCase):
+    def setUp(self):
+        self.api=FakeManagement();self.service=ProviderService()
+        p=patch('backend.shared.transport.urlopen',side_effect=self.api.open);p.start();self.addCleanup(p.stop)
+        self.payload={'providerId':'oci-iam','operationId':'idjag-trust-pair','mode':'source','environments':{'source':ENVS['source']},'fields':{'capabilityEdit':jwt_edit()}}
+    @property
+    def edit(self):return self.payload['fields']['capabilityEdit']
+    def prepare(self):return self.service.prepare(self.payload)
+    def apply(self,plan):return self.service.apply({k:self.payload[k] for k in ('providerId','operationId','mode','environments')}|{'planId':plan['id']})
+    def existing(self):
+        self.assertEqual(self.apply(self.prepare())['state'],'complete')
+        saved=self.api.trusts['source']['source-new'];saved['unmanaged']={'retain':True}
+        saved['idJagEnabled']=True;saved['idJagClients']=[{'idJagOauthClientIds':['idjag-client'],'inboundIdJagCrossDomainClientId':['source-client'],'futureSetting':'keep'}]
+        self.edit['baseline']=trust_view(saved);self.payload['trustIds']={'source':'source-new'}
+        return saved
+    def test_all_capabilities_described_without_exposing_provider_credentials(self):
+        descriptor=self.service.descriptors()[0]
+        self.assertEqual(len(descriptor['operations'][0]['capabilities']),5)
+        self.assertNotIn('synthetic-',json.dumps(descriptor))
+    def test_oauth_and_upst_are_compatible_not_exclusive_labels(self):
+        trust={'type':'JWT','subjectType':'User','subjectMappingAttribute':'userName','idJagEnabled':True,'idJagClients':[{'idJagOauthClientIds':['client'],'inboundIdJagCrossDomainClientId':['source'],'outboundIdJagPermittedScopes':['read'],'outboundIdJagPermittedResources':['api']}]}
+        self.assertEqual(set(capabilities.classify(trust)),{'jwt-oauth','jwt-upst','idjag-inbound','idjag-outbound'})
+        self.assertEqual(capabilities.classify({'type':'SAML','subjectType':'User','idJagEnabled':True}),[])
+        self.assertEqual(capabilities.classify({'type':'JWT','idJagEnabled':True}),[])
+    def test_create_oauth_and_upst_are_read_only_until_reviewed_apply(self):
+        for capability in ('jwt-oauth','jwt-upst'):
+            with self.subTest(capability=capability):
+                self.api.trusts['source'].clear();self.edit['capability']=capability
+                count=len([r for r in self.api.requests if r.get_method()!='GET'])
+                plan=self.prepare();body=plan['operations'][0]['body']
+                self.assertEqual(body['subjectType'],'User');self.assertNotIn('idJagEnabled',body)
+                self.assertEqual(body['allowImpersonation'],False)
+                self.assertEqual(count,len([r for r in self.api.requests if r.get_method()!='GET']))
+                self.assertEqual(self.apply(plan)['state'],'complete')
+    def test_service_user_impersonation_is_explicit_and_requires_rules(self):
+        self.edit['settings']['allowImpersonation']=True
+        with self.assertRaises(ProviderError):self.prepare()
+        self.edit['settings']['impersonationServiceUsers']=[{'index':None,'rule':'sub eq *','value':'existing-user-id'}]
+        plan=self.prepare();self.assertEqual(plan['operations'][0]['body']['impersonationServiceUsers'],[{'rule':'sub eq *','value':'existing-user-id'}])
+        self.assertEqual(self.apply(plan)['state'],'complete')
+    def test_rpst_exposes_explicit_resource_and_optional_workload_claims(self):
+        self.edit['capability']='jwt-rpst';settings=self.edit['settings']
+        with self.assertRaises(ProviderError):self.prepare()
+        settings.update(allowImpersonation=True,impersonatingResource='githubactions',oauthClients=[],claimPropagations=['ext_owner'],claimValidations=[{'index':None,'name':'tenant','value':'trusted'}])
+        plan=self.prepare();body=plan['operations'][0]['body']
+        self.assertEqual(body['subjectType'],'Resource');self.assertEqual(body['impersonatingResource'],'githubactions')
+        self.assertNotIn('subjectMappingAttribute',body);self.assertNotIn('impersonationServiceUsers',body)
+        self.assertEqual(self.apply(plan)['state'],'complete')
+    def test_shared_idjag_unknown_settings_and_other_clients_survive_edit(self):
+        saved=self.existing();policies=copy.deepcopy(saved['idJagClients'])
+        self.edit['common']['description']='Updated description'
+        plan=self.prepare();self.assertNotIn('idJagClients',[op['path'] for op in plan['operations'][0]['body']['Operations']])
+        self.assertEqual(self.apply(plan)['state'],'complete')
+        self.assertEqual(saved['idJagClients'],policies);self.assertEqual(saved['unmanaged'],{'retain':True})
+    def test_remove_client_targets_value_and_preserves_remaining_clients(self):
+        saved=self.existing();self.edit['settings']['oauthClients']=['keep','new-client']
+        plan=self.prepare();operations=plan['operations'][0]['body']['Operations']
+        self.assertIn({'op':'REMOVE','path':'oauthClients[value eq "remove"]'},operations)
+        self.assertIn({'op':'ADD','path':'oauthClients','value':['new-client']},operations)
+        self.assertEqual(self.apply(plan)['state'],'complete');self.assertEqual(saved['oauthClients'],['keep','new-client'])
+    def test_readback_mismatch_is_unknown_and_is_not_retried(self):
+        self.existing();self.edit['settings']['oauthClients']=['keep']
+        plan=self.prepare();original=self.api.open
+        def ignore_write(request,timeout):
+            if request.get_method()=='PATCH':
+                self.api.requests.append(request);return Response(copy.deepcopy(self.api.trusts['source']['source-new']))
+            return original(request,timeout)
+        with patch('backend.shared.transport.urlopen',side_effect=ignore_write):
+            result=self.apply(plan);self.assertEqual(result['operations'][0]['result']['state'],'unknown')
+            count=len(self.api.requests);self.apply(plan);self.assertEqual(count,len(self.api.requests))
+    def test_stale_snapshots_templates_and_wrong_review_domain_are_rejected(self):
+        saved=self.existing();saved['description']='External change'
+        with self.assertRaises(ProviderError):self.prepare()
+        self.edit['baseline']=trust_view(saved);plan=self.prepare();saved['description']='Changed again'
+        with self.assertRaises(ProviderError):self.apply(plan)
+    def test_resource_subject_cannot_silently_break_existing_inbound_user_mapping(self):
+        self.existing();self.edit['capability']='jwt-rpst';self.edit['settings'].update(allowImpersonation=True,impersonatingResource='workload')
+        with self.assertRaisesRegex(ProviderError,'subjectType'):self.prepare()
+    def test_rules_preserve_unknown_fields_and_delete_by_composite_identity(self):
+        saved=self.existing();saved['allowImpersonation']=True
+        saved['impersonationServiceUsers']=[{'rule':'sub eq first','value':'first','future':'keep'},{'rule':'sub eq second','value':'second'}]
+        self.edit['baseline']=trust_view(saved);self.edit['settings'].update(allowImpersonation=True,impersonationServiceUsers=[{'index':0,'rule':'sub eq first','value':'first'}])
+        plan=self.prepare();ops=plan['operations'][0]['body']['Operations']
+        self.assertIn({'op':'REMOVE','path':'impersonationServiceUsers[rule eq "sub eq second" and value eq "second"]'},ops)
+        self.assertEqual(self.apply(plan)['state'],'complete');self.assertEqual(saved['impersonationServiceUsers'],[{'rule':'sub eq first','value':'first','future':'keep'}])
+    def test_invalid_rules_limits_claim_pair_private_key_and_payload_are_rejected(self):
+        cases=[{'clientClaimName':''},{'clockSkewSeconds':True},{'oauthClients':[]},{'allowImpersonation':'true'}]
+        for changes in cases:
+            candidate=jwt_edit();candidate['settings'].update(changes);self.payload['fields']['capabilityEdit']=candidate
+            with self.subTest(changes=changes),self.assertRaises(ProviderError):self.prepare()
+        self.payload['fields']['capabilityEdit']=jwt_edit();self.edit['verification']['publicCertificate']='PRIVATE KEY'
+        with self.assertRaises(ProviderError):self.prepare()
+    def test_duplicate_is_inactive_and_preserves_supported_opposite_settings(self):
+        saved=self.existing();self.payload['trustIds']={};self.payload['templateIds']={'source':'source-new'}
+        with self.assertRaises(ProviderError):self.prepare()
+        self.edit['common'].update(name='Copy',active=False)
+        plan=self.prepare();self.assertFalse(plan['operations'][0]['body']['active'])
+        self.assertEqual(plan['operations'][0]['body']['idJagClients'],saved['idJagClients'])
+    def test_plan_and_outcomes_never_contain_admin_credentials(self):
+        plan=self.prepare();result=self.apply(plan)
+        self.assertNotIn(ENVS['source']['accessToken'],json.dumps([plan,result]))
+    def test_optional_outbound_audience_is_preserved_and_explicitly_editable(self):
+        e=edit();e['rows'][0]['outboundIdJagAud']=['https://target.example/']
+        self.payload['fields']={'trustEdits':{'source':e}}
+        plan=self.prepare();self.assertEqual(plan['operations'][0]['body']['idJagClients'][0]['outboundIdJagAud'],['https://target.example/'])
+        self.assertEqual(self.apply(plan)['state'],'complete')
+
+    def test_edited_first_match_rule_stays_first_and_verification_checks_order(self):
+        saved=self.existing();saved['allowImpersonation']=True
+        saved['impersonationServiceUsers']=[{'rule':'sub eq specific','value':'one'},{'rule':'sub eq *','value':'fallback'}]
+        self.edit['baseline']=trust_view(saved)
+        self.edit['settings'].update(allowImpersonation=True,impersonationServiceUsers=[{'index':0,'rule':'sub eq updated','value':'two'},{'index':1,'rule':'sub eq *','value':'fallback'}])
+        plan=self.prepare();self.assertEqual(self.apply(plan)['state'],'complete')
+        self.assertEqual(saved['impersonationServiceUsers'],[{'rule':'sub eq updated','value':'two'},{'rule':'sub eq *','value':'fallback'}])
+        self.assertFalse(capabilities.matches(saved,{**saved,'impersonationServiceUsers':list(reversed(saved['impersonationServiceUsers']))},['impersonationServiceUsers']))
+    def test_rpst_claim_rule_limits_are_checked(self):
+        self.edit['capability']='jwt-rpst';self.edit['settings'].update(allowImpersonation=True,impersonatingResource='workload')
+        self.edit['settings']['claimValidations']=[{'index':None,'name':str(i),'value':'x'} for i in range(6)]
+        with self.assertRaises(ProviderError):self.prepare()
+        self.edit['settings']['claimValidations']=[];self.edit['settings']['claimPropagations']=['bad-prefix']
+        with self.assertRaises(ProviderError):self.prepare()

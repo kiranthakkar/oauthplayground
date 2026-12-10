@@ -7,6 +7,7 @@ This is a local, loopback-only OAuth test utility. It has no build step:
 - `server.py` is the startup entry point; `backend/http/` handles HTTP and lists every public asset explicitly.
 - `backend/oauth/` owns discovery, token request construction and client authentication.
 - `backend/connections/` owns the existing encrypted profile schema, storage and profile service.
+- `backend/providers/` owns trusted provider adapters, bounded administrative transport, expiring plans and review/apply outcomes; `backend/http/provider_routes.py` enforces the management Host/Origin/CSRF boundary.
 - `backend/shared/` owns token transport, per-request IdP trace sanitization, URL validation, timestamps and storage errors.
 - `frontend/index.html` is the existing UI shell; `frontend/styles/app.css` styles the three-area workspace.
 - `frontend/js/main.js` starts the app; `app.js` wires controls to workspace, connection, flow, authorization, token and trace modules. `workspace.js` renders workspace navigation; `playground/flows.js` owns flow/workspace selection.
@@ -33,7 +34,7 @@ venv/bin/python server.py
 
 ## Browser-state requirements
 
-- Main navigation has Playground, Token Exchanges and Provider Configuration. Provider Configuration is a non-operational placeholder; do not imply provider management exists.
+- Main navigation has Playground, Token Exchanges and Provider Configuration. Provider Configuration supports OCI IAM ID-JAG trusts one domain at a time, with independent inbound/outbound editing and outbound allow-lists independent of catalog browsing. Other administration capabilities must not appear operational.
 - Bind flow navigation only through `[data-flow]`, and workspace navigation through `[data-workspace]`. Never bind all `nav button` elements as flows.
 - Keep the five live flow keys. Authorization Code defaults to OIDC with S256 PKCE; protocol and PKCE are independent from client authentication. Accept legacy `oidc`/`threeleg` pending callbacks by restoring them into `authcode`. Workspace changes preserve each area's last selected flow, DOM inputs, shared connection and flow-specific results.
 - Device Authorization uses an optional shared deviceAuthorizationEndpoint from discovery or manual entry, saved only in the encrypted connection blob. Allow this optional endpoint to be edited in discovery mode without invalidating the loaded metadata snapshot for the authorization/token endpoints; manual changes to those core endpoints must still invalidate discovery. It needs no authorization endpoint, redirect URI or PKCE. Endpoint changes from discovery require review; an edited device endpoint must never receive a saved secret without explicit reentry.
@@ -49,7 +50,7 @@ venv/bin/python server.py
 - Trace metadata uses an opt-in version-1 envelope separate from provider JSON. Callers without the trace header retain the existing API response shape.
 - Clear trace or retention eviction during an in-flight request must not resurrect that entry at completion.
 
-- Playground has one shared connection. Token Exchanges has independent source and target selections/drafts using the same saved-profile collection and a context-labelled editor. ID-JAG issuance uses source; redemption uses target. Preserve all three drafts across navigation; never transfer credentials during token handoff. Audience is required for ID-JAG issuance and distinct from resource. Suggest the target issuer without overwriting manual audience edits. Handoff is an explicit user action and never dispatches a request. Playground ID-token handoff uses the issuing-result connection snapshot, confirms replacement of different populated Source settings, preserves Target, and cancels without changing inputs/navigation. Get ID token via Playground copies Source into the Playground draft only after confirming replacement of different populated settings, prepares OIDC without starting sign-in, and preserves Target and exchange inputs. Retain the Source draft’s actual loaded-metadata state so changed metadata URLs still require discovery. Pasted-token decode controls are local text previews and must not change encoded inputs or persist decoded claims.
+- Playground has one shared connection. Token Exchanges has independent source and target selections/drafts using the same saved-profile collection and a context-labelled editor. ID-JAG issuance uses source; redemption uses target. Preserve all three drafts across navigation; never transfer credentials during token handoff. Audience is optional in the playground and distinct from resource; omit it from requests when blank and let the provider enforce its own requirements. Suggest the target issuer without overwriting manual audience edits, including an explicitly cleared value. Flow-input validation must stay inline and must not open the connection editor; real connection errors still open it. Handoff is an explicit user action and never dispatches a request. Playground ID-token handoff uses the issuing-result connection snapshot, confirms replacement of different populated Source settings, preserves Target, and cancels without changing inputs/navigation. Get ID token via Playground copies Source into the Playground draft only after confirming replacement of different populated settings, prepares OIDC without starting sign-in, and preserves Target and exchange inputs. Retain the Source draft’s actual loaded-metadata state so changed metadata URLs still require discovery. Pasted-token decode controls are local text previews and must not change encoded inputs or persist decoded claims.
 - The connection editor supplies provider and client settings; scopes, nonce, prompt, extra parameters and pasted tokens stay flow-specific.
 - Authorization options (protocol, PKCE, scopes, nonce, prompt and extras) are experiment inputs, never saved profile fields. Snapshot them for callbacks and responses. PKCE off omits challenge/method/verifier; state validation remains mandatory.
 - Discovery is the default connection mode; manual endpoint entry remains available as an advanced mode.
@@ -119,3 +120,98 @@ done
 ```
 
 For AgentSafe bootstrap changes, verify a missing store is created in a disposable directory and has `0600` permissions. `tests/test_storage.py` exercises this with the real AgentSafe file bootstrap and synthetic settings, without KMS access.
+
+## Provider administration requirements
+
+- Keep administrative tokens separate from runtime connection profiles, page/session storage and protocol traces. Admin bearer tokens are transient and bound to their explicitly entered HTTPS domain origin. One explicit Playground Client Credentials handoff activates the issuing domain from its result connection snapshot; confirm replacement of a different token cached for that origin, preserve all other sessions and never dispatch automatically. Never put them in a plan, error, result or log.
+- Provider descriptors are loaded from trusted local modules in backend/providers/adapters, exporting ADAPTER with contractVersion 1. Registry/adapter failures must not disable generic OAuth flows. Every new public frontend module must enter the explicit asset allowlist.
+- The active UI supports single-domain inbound/outbound ID-JAG setup, trust reads, preparation and reviewed application. Paired/standalone request contracts remain internal compatibility paths. Do not imply arbitrary provider management or resource creation exists.
+- Administrative POSTs require exact loopback Host/Origin, application/json and the local CSRF header. Keep this boundary independent of existing protocol routes and never add permissive CORS.
+- Preparation performs reads only and retains authoritative operations/version snapshots in an expiring memory-only server plan. Apply accepts its ID and explicit domain-bound bearer credentials, never browser-supplied operations. Bind the selected origins and setup mode to review; never retain bearer tokens in plans.
+- Before the first write, recheck selected trust/template snapshots. Source outbound scope/resource allow-lists are independent of Target catalog contents in every mode; do not validate them against that catalog. Review discloses independent Target scope enforcement. Target-only inbound policy needs no outbound scope/resource values. Use narrow SCIM PATCH with If-Match when available. Preserve unrelated settings and clients; reject ambiguous/shared entries and conflicting active issuer trusts.
+- Do not create runtime clients, users, resources or scopes. Do not enable impersonation or silently repurpose an unrelated trust. Source outbound and target inbound client-ID lists have different roles.
+- Acknowledgement gates Apply in the UI. Any edited configuration invalidates review. Keep late reads/preparations from overwriting newer inputs; suppress duplicate apply clicks and retain separate outcomes.
+- There is no cross-domain transaction or automatic rollback. Cache completed apply results, stop after a failed/unknown write, and require read/reprepare for reconciliation. Never automatically retry uncertain writes.
+- Administrative history is separate, credential-free and page-memory-only. Do not call live management APIs in normal tests.
+
+- Trust tables and selected details are read-only until explicit Edit/Duplicate/Create. Duplicates require a new name, start inactive and retain original trusts. Bind duplicate template fingerprints into preparation/preflight.
+- Single-domain navigation preserves each provider/origin session's token, list, filter, draft and direction in page memory. Typing another URL clears the visible token; Load trusts or Create new trust activates the entered origin. Typing never sends requests; never retarget a cached token. Switching or replacing a token invalidates review. Explicit management requests contact only the active origin.
+- Separate saved-admin setup and APIs are retired. Leave previously encrypted admin records untouched and unused. Trust setup never acquires or refreshes access tokens; users obtain them through Playground or manual paste. Tokens remain page-memory-only, with per-side clearing; do not persist handoffs or add them to protocol trace history.
+
+- The single-domain workspace offers Get admin token via Playground: select twoleg without changing Playground settings/results or any trust draft/review; do not request a token or read management APIs. Token-card Use token disclosures expose only eligible destinations, close on selection/navigation/result changes, and retain independent copy/decode/clear controls. Handoffs remain explicit and never dispatch automatically.
+
+- The unified Source form has general fields, up to 20 native outbound policy rows with multiple clients, and optional independent Source OAuth-client/key/subject settings. Each client appears in one row (case-insensitive matching); scopes/resources preserve case and each row is validated in Python. Never enable impersonation. Optional certificates are public-only.
+- Source Create/View/Edit/Duplicate use the same complete multi-row form. Selecting a Source trust populates read-only controls; explicit Edit unlocks them. Structured edits/duplicates require a loaded policy baseline and unique original row indices, validated against fresh authoritative policies. Merge known fields while preserving unknown row fields, unrepresented policies and unrelated top-level settings; reject stale/ambiguous bindings. Explicit removal is reviewed. New Source advanced fields must never be substituted for Target signature verification or subject mapping. Full JSON review uses the server-retained body, not frontend request construction.
+- Helper modules under backend/providers/adapters beginning with underscore are not adapters. Keep the Source policy editor's explicit public asset allowlist entry; helper Python, test fixtures and docs remain private.
+- Keep Source fields in the same containers and control sizes for Create, View, Edit and Duplicate. Clear absent optional values when changing selections; do not substitute Target fields for Source values. View mode must not prepare or apply. Source inputs become editable only after explicit Edit/Duplicate/Create.
+
+
+## Direction-aware ID-JAG trust editor
+
+- The OCI adapter's directionalTrustForm capability uses one form for either management domain. A single domain session selects the origin; inbound/outbound selects the fields being configured independently. Do not expose Source/Target setup modes.
+- Default trust lists show idJagEnabled === true. Show all trusts is local visibility only, reveals unflagged inbound/other records, and never rereads, clears a selection or discards edits. The flag is mandatory for outbound, recommended by Oracle for inbound, and not an exclusive purpose classification.
+- Keep shared fields inline, with stable positions and sizes. Grey out unrelated fields rather than hiding or clearing them. Direction changes preserve both drafts and send no requests. Selecting records is read-only until Edit/Duplicate/Create.
+- Directional trustEdits include an authoritative loaded snapshot and original row bindings. Validate them in Python. Outbound operations must ignore incoming subject-mapping/inbound-policy edits. Trust public-key configuration is shared and editable in either direction; validate it for new trusts and explicit key changes, and preserve unchanged saved key sources; inbound operations must preserve outbound policy values. New trusts create the selected direction only.
+- Removing a direction from a shared row preserves the other direction and unknown row fields. Changing shared client lists or common fields may affect other uses and must be disclosed in review. Top-level OAuth clients do not replace nested ID-JAG policy clients. Never enable impersonation or silently repurpose unrelated trust types.
+- The current UI uses directional-trust.js; older Source form/legacy request paths remain compatibility code and are not extra operational forms. Keep the new public module allowlisted and _directional_trust.py private. Review/apply and generic OAuth flow requirements remain unchanged.
+- Display exact API names for idJagClients and all four nested policy fields; keep inboundIdJagCrossDomainClientId visible but disabled in outbound mode. Explain that Custom list refers to the separately entered top-level oauthClients array and does not create applications.
+
+## Single-domain trust workspace
+
+- domain-workspace.js owns provider/origin sessions in page memory only; never persist admin tokens or drafts. Keep this public module explicitly allowlisted.
+- The OCI singleDomainTrustForm capability reuses the existing mode=source, environments.source and trustEdits.source envelope internally for either direction. Do not treat that wire alias as outbound semantics or expose it as a second operational setup path.
+- Cancel Edit/Duplicate restores the loaded snapshot read-only; Cancel Create closes the new draft. Invalidate pending preparations and review; cancelled late responses cannot reopen them. Cancel sends no request.
+- A submitted Apply cannot be cancelled or undone. Record outcomes against the initiating origin despite navigation; disable stale list selection and require an explicit reread after success/uncertainty before further changes.
+
+- Inbound requires idJagClients entries with both idJagOauthClientIds (target clients) and inboundIdJagCrossDomainClientId (source clients). Never grey out the shared client-ID control solely because a loaded row has outbound-only values. Preserve untouched opposite-direction rows; changed shared client IDs require a complete selected-direction policy and must not be silently ignored.
+
+Reviewed trust deletion: select a loaded trust in read-only View, then Delete selected trust. Preparation reads and compares the loaded snapshot; it sends no DELETE. Review identifies the domain, trust and whole-record removal, including all inbound/outbound and other uses. Acknowledgement enables Delete reviewed trust. Apply uses the retained plan, fresh preflight and If-Match when available, accepts an empty successful response, and never force-deletes references or automatically retries uncertain writes. Cancel leaves the trust untouched; a fresh explicit read reconciles completed or uncertain deletion.
+
+- New ID-JAG trust creation, including duplicates and legacy request paths, must omit allowImpersonation from the actual POST body and authoritative preview. Edits preserve its existing value or absence without adding/removing it. Keep existing rejection of impersonation-enabled trusts; never enable impersonation.
+
+Policy changes use filtered SCIM remove paths targeting changed/deleted rows by original idJagOauthClientIds, followed by adding only changed/new reviewed rows in the same atomic PATCH. Do not clear the whole idJagClients attribute or rely on omitted complex replace values being deleted. Reject filters that could match multiple original rows, JSON-escape client IDs, preserve unchanged rows and retained inbound/unknown data, and verify the saved policy set after PATCH. Retain snapshot/If-Match preflight and reviewed-plan dispatch. Synthetic tests include providers that merge values or ignore whole-attribute removal.
+
+After an ID-JAG policy PATCH, perform a bounded GET of the same retained trust ID and verify saved idJagClients against the reviewed policy set. Ignore list order and client-ID casing but preserve scope/resource case and detect retained inactive fields or missing expected unknown values. A successful HTTP write followed by mismatch or read-back failure is uncertain, never applied, and must not trigger automatic write retries. Require explicit read/reprepare for reconciliation.
+
+OCI PATCH operation values must use the Oracle Operations model enum ADD, REMOVE and REPLACE in both the authoritative preview and dispatched body. Do not assume acceptance of lowercase SCIM examples. The synthetic management transport rejects unsupported operation casing so tests enforce this documented vendor contract. Keep post-PATCH saved-policy verification and never retry uncertain writes automatically.
+
+## Capability-specific trust UI (current behavior)
+
+The latest approved Trust Configuration UI supersedes the older single ID-JAG
+form/grey-field presentation above. Put the provider selector in the left sidebar
+and show provider-declared capability views. OCI exposes ID-JAG inbound/outbound,
+JWT → OAuth access token, JWT → UPST and JWT → RPST. Show only relevant controls;
+retain shared fields inline and preserve hidden settings. Include all trusts is
+a local visibility toggle. Compatible trusts may appear in multiple views;
+OAuth/UPST share schema fields and must not be falsely distinguished.
+
+The user's explicit clarification permits displaying and configuring documented
+impersonation settings: service-user rules for OAuth/UPST, resource impersonation
+for RPST. They must be explicit and reviewed, never silently enabled. ID-JAG POSTs
+still omit allowImpersonation; edits retain existing values. Reject shared User
+versus Resource subject-type conflicts. Keep separate per-capability drafts in
+each origin session, and the existing review/apply, token and uncertainty rules.
+Whole-trust deletion review lists detected capabilities and warns of other uses.
+
+Client and rule removals use filtered uppercase SCIM operations. Runtime-capability
+PATCHes require bounded read-back verification. Do not claim the reported live
+ID-JAG policy-removal problem fixed without live evidence. See
+TRUST_CONFIGURATION.md for verified sources, fields and endpoint behavior.
+
+Inbound ID-JAG does not expose, require or manage subjectType. Omit it from new
+inbound trust requests (including duplicate creation and legacy target paths),
+and remove the legacy subjectType=User previously added by this form on reviewed
+inbound edits. Other values (App/Resource) and absence remain unmanaged. Verify
+that reviewed cleanup was saved after PATCH. Accept but
+ignore legacy directional subjectType inputs. Keep subjectMappingAttribute
+validation and runtime OAuth/UPST/RPST subject-type behavior intact.
+
+Client Credentials Use token lists explicit ID-JAG inbound/outbound, JWT OAuth,
+UPST and RPST destinations for the installed OCI trust UI. Handoff is still
+explicit, domain-bound, replacement-confirmed and never dispatches management
+requests. Selecting a cached domain keeps the current capability, restoring only
+its origin/capability draft. Late rereads must not reopen a different view.
+
+Carry only saved Source/Target profile IDs through pending authorization state.
+Restore those selections after state-valid callbacks using the normal saved
+profile load; never persist extra exchange credentials or override newer edits.

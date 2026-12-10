@@ -1,9 +1,16 @@
 """Explicit public asset allowlist; all other paths must remain inaccessible."""
 PUBLIC_ASSETS = {
+    "/js/providers/trust-capabilities.js": ("js/providers/trust-capabilities.js", "text/javascript; charset=utf-8"),
+    "/js/providers/jwt-trust.js": ("js/providers/jwt-trust.js", "text/javascript; charset=utf-8"),
     "/": ("index.html", "text/html; charset=utf-8"),
     "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/styles/app.css": ("styles/app.css", "text/css; charset=utf-8"),
     "/js/exchanges.js": ("js/exchanges.js", "text/javascript; charset=utf-8"),
+    "/js/provider-configuration.js": ("js/provider-configuration.js", "text/javascript; charset=utf-8"),
+    "/js/providers/domain-workspace.js": ("js/providers/domain-workspace.js", "text/javascript; charset=utf-8"),
+    "/js/providers/directional-trust.js": ("js/providers/directional-trust.js", "text/javascript; charset=utf-8"),
+    "/js/providers/source-trust.js": ("js/providers/source-trust.js", "text/javascript; charset=utf-8"),
+    "/js/providers/trust-wizard.js": ("js/providers/trust-wizard.js", "text/javascript; charset=utf-8"),
     "/js/main.js": ("js/main.js", "text/javascript; charset=utf-8"),
     "/js/app.js": ("js/app.js", "text/javascript; charset=utf-8"),
     "/js/api.js": ("js/api.js", "text/javascript; charset=utf-8"),

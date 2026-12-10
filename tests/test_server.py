@@ -309,12 +309,24 @@ class ConnectionTests(RelayTestCase):
                 self.assertIn(expected, provider.call_args.args[0].data)
                 self.assertEqual(provider.call_args.args[0].full_url, CONNECTION["tokenEndpoint"])
 
-    def test_id_jag_requires_one_audience_without_dispatching_invalid_requests(self):
-        for audience in (None, "", "  ", ["https://one.example", "https://two.example"], "one two"):
+    def test_id_jag_rejects_invalid_audience_types_or_multiple_identifiers(self):
+        for audience in (None, False, 123, {}, ["https://one.example", "https://two.example"], "one two"):
             with self.subTest(audience=audience), patch.object(transport, "urlopen") as provider:
                 status, body = self.call("/api/id-token-to-id-jag", {**CONNECTION, "idToken": "synthetic-id", "audience": audience})
                 self.assertEqual(status, 400)
                 provider.assert_not_called()
+
+    def test_id_jag_omits_missing_or_blank_audience_from_actual_provider_request(self):
+        from urllib.parse import parse_qs
+        for extra in ({}, {"audience":""}, {"audience":"  \t "}):
+            with self.subTest(extra=extra), patch.object(transport,"urlopen",return_value=ProviderResponse(b'{"access_token":"synthetic-jag"}')) as provider:
+                status,_=self.call("/api/id-token-to-id-jag",{**CONNECTION,"idToken":"synthetic-id","scope":"api.read","resource":"https://api.example/",**extra})
+                self.assertEqual(status,200)
+                params=parse_qs(provider.call_args.args[0].data.decode(),keep_blank_values=True)
+                self.assertNotIn("audience",params)
+                self.assertEqual(params["subject_token"],["synthetic-id"])
+                self.assertEqual(params["resource"],["https://api.example/"])
+                self.assertEqual(params["scope"],["api.read"])
 
     def test_id_jag_audience_is_form_encoded_and_optional_empty_fields_are_omitted(self):
         from urllib.parse import parse_qs

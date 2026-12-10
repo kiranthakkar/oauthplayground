@@ -28,7 +28,7 @@ Shared hosting, customer tenancy, remote access, centralized user accounts and t
 
 AgentSafe stores encrypted connection configuration in `appconfig`; `profiles.json` contains profile metadata only. The application already has isolated backend and frontend regression checks. Preserve the current behavior during module extraction, including the Clear tokens action, callback validation, per-flow results and discovery review rules in `AGENTS.md`.
 
-The initial standalone UI mockup was removed after the workspace UI was implemented. The running frontend is now the UI reference. Provider Configuration remains a placeholder; its planned categories are not implemented API contracts or evidence of vendor capabilities.
+The initial standalone UI mockup was removed after the workspace UI was implemented. The running frontend is now the UI reference. Provider Configuration now implements OCI IAM ID-JAG trust pairs. Other planned categories are not evidence of implemented provider capabilities.
 
 ## UI responsibilities
 
@@ -152,7 +152,7 @@ Overrides stay visible and do not bypass server validation or security invariant
 | --- | --- |
 | Environment | Stable local ID, provider/organization context, discovery snapshot and capability information. Persisted connection configuration. |
 | OAuth client | Environment reference, client ID, authentication strategy, credential references and redirect settings. Persisted configuration. |
-| Administrative connection | Environment reference, management API settings and separate encrypted administrative credentials. |
+| Administrative connection | Explicit management domain origin and transient bearer token, separate from saved runtime connections. |
 | Experiment | Flow/protocol profile, source/target client references and non-secret request settings. Temporary initially. |
 | Execution | Unique attempt ID, originating flow, timestamps, resolved settings snapshot, outcome and trace events. Temporary browser session. |
 | Token result | Response associated with an execution and its originating flow. Browser memory; never saved with profiles. |
@@ -221,7 +221,7 @@ Add meaningful coverage for provider contract compatibility, duplicate IDs, unsu
 
 ### Phases and review gates
 
-Phases 1 and 2 are complete locally. Verification for extraction passed 29 backend/storage tests and 22 frontend checks, Python compilation, exact shell/CSS comparison against the previous checkpoint, HTTP asset restrictions and browser checks using synthetic provider responses. The core workspace UI was subsequently implemented before the new data-model phase, preserving the existing profile/API format. It passed 29 backend/storage tests and 29 frontend checks, desktop/narrow-screen browser checks using synthetic responses, JavaScript/Python checks and live asset restrictions. Provider Configuration remains a placeholder. Grouped tracing was subsequently implemented independently of the shared-model migration; provider writes have not started.
+Phases 1 and 2 are complete locally. Verification for extraction passed 29 backend/storage tests and 22 frontend checks, Python compilation, exact shell/CSS comparison against the previous checkpoint, HTTP asset restrictions and browser checks using synthetic provider responses. The core workspace UI was subsequently implemented before the new data-model phase, preserving the existing profile/API format. It passed 29 backend/storage tests and 29 frontend checks, desktop/narrow-screen browser checks using synthetic responses, JavaScript/Python checks and live asset restrictions. At that UI checkpoint Provider Configuration was a placeholder. Grouped tracing was subsequently implemented independently of the shared-model migration; reviewed OCI trust administration is described below.
 
 1. **Architecture review:** resolve the first implementation choices below. No application changes in this phase.
 2. **Behavior-preserving extraction:** split modules/assets, preserve startup, routes, profile format and UI behavior; update asset allowlists and test harnesses. Create a local checkpoint after verification.
@@ -285,10 +285,114 @@ RFC 8628 is a standard grant, without a provider adapter. The encrypted connecti
 
 Token Exchanges now selects source and target profiles independently from the existing shared profile collection. Profiles are reusable connection records, not permanently assigned roles. One labelled editor operates on three isolated page-memory drafts: Playground, source and target. Switching context snapshots edits and cancels pending discovery; loading profiles retains saved endpoint snapshots. Profile storage and encryption are unchanged.
 
-The ID-token exchange posts to the source connection; JWT bearer redemption posts to the target. Each request snapshots only its own credentials and profile ID. Audience identifies the target authorization server and is required by the backend and UI; resource identifies the protected API. Target issuer suggestions never replace a manually edited audience, and an explicit action restores the issuer suggestion. Audience, scopes, resource and pasted tokens remain outside profiles.
+The ID-token exchange posts to the source connection; JWT bearer redemption posts to the target. Each request snapshots only its own credentials and profile ID. Audience optionally identifies the target authorization server and is omitted from requests when blank; the provider enforces its own audience requirements. Resource identifies the protected API. Target issuer suggestions never replace a manually edited or explicitly cleared audience, and an explicit action restores the issuer suggestion. Audience, scopes, resource and pasted tokens remain outside profiles.
 
-A successful ID-JAG result offers an explicit handoff to the redemption form. Handoff neither executes redemption nor changes target credentials. The implementation follows the ID-token subset of draft-ietf-oauth-identity-assertion-authz-grant-06; provider support, trust and registration remain prerequisites. Provider Configuration is still a placeholder.
+A successful ID-JAG result offers an explicit handoff to the redemption form. Handoff neither executes redemption nor changes target credentials. The implementation follows the ID-token subset of draft-ietf-oauth-identity-assertion-authz-grant-06; provider support, trust and registration remain prerequisites. OCI trust configuration was subsequently implemented as described below.
 
 Playground ID-token results with an issuing connection snapshot can explicitly prepare the first exchange. Source replacement compares allowlisted connection settings and requires confirmation for a different populated source; cancellation leaves navigation and inputs untouched. Target and Playground drafts are preserved. The snapshot, including any typed secret, stays in page memory; saved secrets remain server-side via the original profile reference. Local decoding beside either pasted-token input renders text without modifying the encoded value or verifying its signature.
 
 The reverse convenience action, Get ID token via Playground, prepares the existing Authorization Code screen in OIDC mode from Source. It confirms replacement of different populated Playground connection settings before mutating navigation or options. The transferred draft retains actual discovery-validation state, saved-secret references and unsaved credentials in memory; changed metadata URLs cannot become implicitly loaded. Target and exchange inputs are preserved. PKCE and other existing authorization options remain available for review; sign-in never starts automatically.
+
+## Implemented OCI trust administration
+
+The initial operation is an ID-JAG source/target trust pair with independently configured outbound policies. Provider Configuration configures one domain at a time with inbound/outbound editing, independent of runtime profiles and protocol state. Legacy paired API modes remain supported internally.
+
+- backend/providers/registry.py discovers trusted local adapter modules exporting ADAPTER; contractVersion 1 supplies provider metadata, operation field descriptors, reads, preparation, preflight and apply behavior. The current UI uses the first operation and its declarative fields within the active single-domain workflow; general resource-management workflows remain future work.
+- backend/providers/adapters/oci_iam.py owns Oracle schema fields, bounded trust/API catalog reads, client-pair policy construction and narrow SCIM PATCH/POST construction. It maps source caller IDs and target redemption IDs to their distinct ID-JAG policy lists.
+- backend/providers/client.py owns domain-bound bearer authentication, no-redirect HTTPS requests, bounded response reads, credential-echo removal and bounded SCIM pagination. Provider error bodies are not echoed; safe provider status/request IDs identify failures.
+- backend/providers/service.py retains up to 50 plans for 15 minutes in memory, without administrative credentials. The plan contains the exact operations, snapshots and domain origins; the browser supplies only its ID, mode and explicit domain-bound bearer credentials on apply. Per-plan locks suppress concurrent/repeated writes.
+- backend/http/provider_routes.py exposes GET /api/providers and POST /api/providers/read, /prepare and /apply. Administration enforces exact loopback Host and Origin, JSON content type, Sec-Fetch-Site where supplied and a random per-process CSRF header. Request bodies are bounded separately from protocol routes.
+- frontend/js/provider-configuration.js coordinates descriptors and the single-domain workspace, authoritative JSON review, acknowledgement and a page-only administrative history. providers/domain-workspace.js owns transient domain sessions, read/prepare/apply correlation and cancellation. Runtime flows do not import or depend on provider adapters.
+
+Preparation validates policy structure and identifiers, detects conflicting active issuer trusts and rejects unrelated/impersonating trusts and shared/ambiguous client-policy entries. Existing trust updates preserve unrelated top-level attributes and other policy entries. Shared client entries require explicit splitting outside this first UI.
+
+Apply rechecks the selected trusts and duplicate templates before writing. Fingerprints catch changes since prepare; updates also carry If-Match if an ETag was available. Without ETag the fallback is a fresh comparison followed by a narrow patch, not a promise of atomic concurrency control. Creates cannot be atomic with changes by external administrators; provider constraints and fresh issuer checks still apply.
+
+Source and target operations are separate. A failure stops later work and reports completed/failed/unknown/not-started outcomes without claiming rollback. A retry of the retained plan returns its result. After uncertainty or conflict, read current provider state and prepare a new reviewed plan. Server restart drops plans; reload provider tools to refresh the CSRF session.
+
+Existing users, runtime client grant permissions and the domains' ID-JAG feature support are prerequisites. This version does not create API resources/scopes, users or runtime clients, manage SSO federation, or automatically configure the Token Exchanges workspace. Administrative tokens come from explicit Playground Client Credentials handoffs or manual paste. Source allow-lists are not constrained by catalog visibility.
+
+Verification uses a synthetic management transport and in-memory profile store; real OCI trust writes are explicitly performed by the user through the review screen. See README for the usage sequence and links to the Oracle management/ID-JAG contracts.
+
+## Playground token handoff and guided trust editing
+
+Trust administration uses transient domain-bound bearer credentials. There is no separate saved-admin connection service or token cache. Client Credentials tokens are obtained through the existing Playground flow and explicitly handed to the issuing domain's trust setup; manual paste remains available. Retired encrypted admin records are not read, migrated or deleted.
+
+The token component exposes an eligible Client Credentials result and a callback for handoff buttons. The provider coordinator uses the issuing connection snapshot's HTTPS token endpoint origin, confirms replacement of different populated destination credentials, loads only local adapter descriptors, then fills the selected side. It never dispatches a management request during handoff. Async handoffs check that the result and destination credential revision still match; late reads/preparations are similarly ignored after edits.
+
+ProviderService accepts explicit bearer environments. Server-retained plans contain no tokens, bind reviewed origins and setup mode, and retain trust/template snapshots for preflight checks. Reads, preparation and application retain the exact loopback Host/Origin/CSRF boundary and bounded management transport. No admin storage bootstrap or token acquisition is performed.
+
+The active frontend delegates to providers/domain-workspace.js for per-domain credentials, trust tables and explicit draft actions. providers/trust-wizard.js retains the legacy descriptor/API compatibility path. Adapter-described fields move between step containers without cloning inputs, so navigation retains edits. Switching domains caches the old draft/token/list/direction in page memory and restores the destination session without requests; manual URL edits cannot retarget a cached token. A same-domain token replacement preserves drafts while invalidating review. JSON stays collapsed.
+
+Source outbound scope/resource allow-lists are independent of the Target catalog in every setup mode. Catalog browsing is optional assistance, never a requirement or proof of a resulting token's permissions. Target-only needs no Source credentials or outbound resource/scope values.
+
+Duplicate plans use POST with a new name and an inactive default, copy supported fields/client policies, retain their template fingerprint, and leave the original untouched. Edits use PATCH; Create has no template. Existing active issuer conflicts are checked only for active proposed trusts. The initial restrictions on shared/ambiguous client policies and impersonating trusts remain.
+
+Trust setup offers navigation-only Get admin token via Playground a shortcut for the active domain. They select Client Credentials while retaining the Playground connection, scopes and results, plus all trust drafts and review. Token cards group existing handoffs in native keyboard-accessible Use token disclosures; callbacks retain their existing eligibility, replacement confirmation and result-snapshot rules. The menus close on actions, navigation, response rendering or Escape.
+
+
+## Complete new Source trust creation
+
+backend/providers/adapters/_oci_source.py owns new-Source field descriptors, bounded policy validation and optional Source configuration. The underscore keeps this helper out of trusted adapter discovery; oci_iam.py remains the installed adapter. Source policies use the native nested ID-JAG field names and allow multiple clients per row. Each client is confined to one row, with case-insensitive duplicate handling; scopes/resources retain exact case. Blank or malformed rows are rejected before management reads.
+
+The unified Source form serializes structured sourcePolicies for Create, Edit and Duplicate. Existing selections add the loaded policy baseline and original row indices; the backend compares that baseline with fresh authoritative values before merging. Legacy clients without structured rows retain their old request contract. Source and Target verification/subject settings have independent field names. Source schema/type/ID-JAG flag are server-owned; new ID-JAG requests omit allowImpersonation, while updates preserve its existing value; arbitrary browser request bodies remain prohibited.
+
+frontend/js/providers/source-trust.js owns page-memory row inputs and bounded add/remove controls. The generic coordinator serializes these rows and conditional advanced fields; the wizard preserves them across steps, mode changes and Playground navigation. The server produces the complete create body. Review displays that authoritative body and Apply uses the retained plan, never a browser-supplied replacement.
+
+No Target catalog validation is performed during prepare or apply. Source governs what may enter an ID-JAG; Target independently applies redemption and access-token policy. In paired setup, the existing inbound form retains one explicit source-client binding, with a first-policy-client suggestion only when blank.
+
+Regression coverage includes synthetic management POSTs matching the reviewed JSON, independent paired settings, PEM/base64 certificate handling, invalid/ambiguous policy rejection, transient credentials, review invalidation and unchanged protocol flows.
+
+
+## Unified Source form population and updates
+
+Source trust selection populates the same controls used by Create in read-only view mode. Edit unlocks those controls; Duplicate populates them with a new name and inactive state. Full optional-field initialization clears stale values between selections, and Source advanced settings remain independent from Target controls. The same containers and CSS sizes are retained across modes.
+
+The row editor retains a page-memory copy of the original policies plus each represented row's original index. Only known outbound fields are editable. Python rejects stale baselines, duplicate or invalid bindings, merges updated known fields into original managed rows and preserves unrepresented inbound-only rows and unknown row attributes. Explicitly removed outbound rows are omitted; new rows append. Clearing optional supported fields produces reviewed SCIM remove operations, not a whole-trust replacement. Existing trust/template preflight, ETags and reviewed-apply boundaries still apply.
+
+
+## Active direction-aware trust editor
+
+The OCI operation advertises directionalTrustForm. frontend/js/providers/directional-trust.js owns one DOM form in a single-domain workspace, with independent page-memory drafts per domain. Direction is an editing mode and does not move the trust or classify it exclusively. Both existing and new trusts use this form. Shared controls remain inline; unrelated policy/mapping controls are disabled, stay in position and retain their values.
+
+The default local trust-list filter requires idJagEnabled === true. Show all trusts reveals unflagged inbound and other records without rereading, deselecting a trust or discarding its draft. The flag is not an exclusive purpose discriminator. Selection is read-only until explicit Edit/Duplicate/Create.
+
+The frontend submits trustEdits with each selected domain's direction, common fields, all visible row values, original indices and loaded snapshot. backend/providers/adapters/_directional_trust.py validates this bounded shape and compares a fresh authoritative snapshot before constructing operations. It reads only active-direction fields from browser rows, preserves inactive and unknown row data, and changes shared fields explicitly. Row removal strips only the selected direction when another direction remains. Outbound ignores subject-mapping changes; inbound ignores outbound allow-list changes. Public-key configuration is shared: new JWT trusts need an HTTPS endpoint or public certificate for schema validation even though outbound issuance does not read it. Explicit key changes are reviewed; unchanged saved key sources are preserved. New records contain the selected direction only.
+
+Apply remains plan-ID based, with domain/mode binding, fresh preflight, ETags, per-domain outcomes and no automatic write retry. Review labels operations by management domain and selected direction and displays the exact authoritative JSON. Shared-field changes can affect other trust uses; they are not isolated by the direction selector.
+
+Legacy descriptor forms and Source-only request shapes remain compatibility paths for existing API callers and regressions. They are hidden when the current OCI descriptor opts into the directional editor. The new public module is explicitly allowlisted; the backend helper is private and excluded from adapter discovery.
+
+## Single-domain trust sessions and cancellation
+
+The OCI descriptor opts into singleDomainTrustForm. The active UI has no Source/Target setup selector; the selected HTTPS origin identifies the management domain, and direction identifies inbound/outbound fields. domain-workspace.js caches each provider/origin session in page memory only. Each holds its token, list, selection, filter, direction and draft. Switching preserves these values and invalidates review without network traffic. The existing source-keyed API envelope and mode remain an internal compatibility alias for one domain; inbound/outbound is carried separately in trustEdits.
+
+One Client Credentials Use token destination activates the result's issuing origin and explicitly confirms replacing a different cached token for that origin. Get admin token via Playground selects Client Credentials without replacing its connection or requesting tokens. Runtime Source/Target exchange connections are unchanged.
+
+Cancel restores Edit/Duplicate to the original loaded read-only snapshot, or closes a new draft. It invalidates pending review correlations so late preparations cannot reopen it. Reads may populate only their initiating session; preparation must still match domain, credential and UI revisions. Apply is never cancelled or rolled back: outcomes remain attributed to the initiating origin even after navigation, and a fresh explicit read is required before further changes.
+
+Reviewed trust deletion: select a loaded trust in read-only View, then Delete selected trust. Preparation reads and compares the loaded snapshot; it sends no DELETE. Review identifies the domain, trust and whole-record removal, including all inbound/outbound and other uses. Acknowledgement enables Delete reviewed trust. Apply uses the retained plan, fresh preflight and If-Match when available, accepts an empty successful response, and never force-deletes references or automatically retries uncertain writes. Cancel leaves the trust untouched; a fresh explicit read reconciles completed or uncertain deletion.
+
+Domain activation is implicit in explicit Load trusts and Create new trust actions; there is no separate Use domain button. Load restores any cached draft before reading, while Create opens a fresh local form. URL typing never sends requests, transfers credentials or replaces the active cached draft.
+
+Policy changes use filtered SCIM remove paths targeting changed/deleted rows by original idJagOauthClientIds, followed by adding only changed/new reviewed rows in the same atomic PATCH. Do not clear the whole idJagClients attribute or rely on omitted complex replace values being deleted. Reject filters that could match multiple original rows, JSON-escape client IDs, preserve unchanged rows and retained inbound/unknown data, and verify the saved policy set after PATCH. Retain snapshot/If-Match preflight and reviewed-plan dispatch. Synthetic tests include providers that merge values or ignore whole-attribute removal.
+
+After an ID-JAG policy PATCH, perform a bounded GET of the same retained trust ID and verify saved idJagClients against the reviewed policy set. Ignore list order and client-ID casing but preserve scope/resource case and detect retained inactive fields or missing expected unknown values. A successful HTTP write followed by mismatch or read-back failure is uncertain, never applied, and must not trigger automatic write retries. Require explicit read/reprepare for reconciliation.
+
+OCI PATCH operation values must use the Oracle Operations model enum ADD, REMOVE and REPLACE in both the authoritative preview and dispatched body. Do not assume acceptance of lowercase SCIM examples. The synthetic management transport rejects unsupported operation casing so tests enforce this documented vendor contract. Keep post-PATCH saved-policy verification and never retry uncertain writes automatically.
+
+## Capability-specific Trust Configuration
+
+The provider picker lives in the sidebar above provider-declared capabilities.
+OCI's ID-JAG inbound/outbound and JWT OAuth/UPST/RPST editors share the existing
+single-domain session and reviewed-plan boundary. Each origin retains separate
+capability drafts, selected snapshots and local visibility filters in memory.
+Only the selected capability's known fields are managed; PATCH preserves other
+settings. Compatible capabilities are nonexclusive. OAuth and UPST are reported
+as compatible rather than artificially assigned an exclusive purpose.
+
+The OCI runtime trust helper validates explicit user/resource impersonation,
+SCIM row bindings, shared subject-type conflicts and narrow array removals.
+Administrative tokens never enter plans, histories, profiles or protocol traces.
+The existing ID-JAG policy verification remains in place; its reported live
+removal issue is not presumed fixed by the UI work. See TRUST_CONFIGURATION.md.

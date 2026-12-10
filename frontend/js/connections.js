@@ -9,6 +9,8 @@ let discoveryRequest = 0, discoveryLoadedAt = '';
 let onConnectionChange = () => {};
 export let connectionContext = 'playground';
 const connectionDrafts = {};
+let pendingExchangeProfiles=null;
+const deletingProfiles = new Set();
 let onContextsChange = () => {};
 export function bindConnectionContexts(callback) { onContextsChange = callback; }
 function captureConnection() {
@@ -24,6 +26,30 @@ function hasConnectionSettings(fields) {
   return Boolean(fields.profileId || fields.metadataUrl || fields.issuer || fields.tokenEndpoint ||
     fields.authorizationEndpoint || fields.deviceAuthorizationEndpoint || fields.clientId || fields.clientSecret ||
     fields.connectionMode === 'manual' || (fields.clientAuth && fields.clientAuth !== 'basic') || (fields.redirectUri && fields.redirectUri !== location.origin + '/'));
+}
+// Only saved profile references survive an authorization redirect; no extra credentials.
+export function exchangeProfileSelections(){
+  return Object.fromEntries(['source','target'].map(role=>[role,contextConnection(role).profileId||'']));
+}
+export function restoreExchangeProfileSelections(value){
+  if(!value||typeof value!=='object'||Array.isArray(value))return;
+  pendingExchangeProfiles=Object.fromEntries(['source','target'].filter(role=>typeof value[role]==='string'&&value[role].length>0&&value[role].length<=200)
+    .map(role=>[role,{id:value[role],draft:connectionDrafts[role]}]));
+  restoreLoadedExchangeProfiles();
+}
+function restoreLoadedExchangeProfiles(final=false){
+  if(!pendingExchangeProfiles)return;
+  for(const [role,pending] of Object.entries(pendingExchangeProfiles)){
+    if(connectionContext===role||connectionDrafts[role]!==pending.draft||hasConnectionSettings(contextConnection(role))||connectionDrafts[role]?.name){delete pendingExchangeProfiles[role];continue;}
+    const profile=profiles.find(item=>item.id===pending.id);if(!profile){if(final)delete pendingExchangeProfiles[role];continue;}
+    const fields=Object.fromEntries(connectionKeys.map(key=>[key,profile[key]||'']));
+    fields.clientSecret='';fields.profileId=profile.id;fields.connectionMode=profile.connectionMode||'manual';fields.clientAuth=profile.clientAuth||'basic';fields.redirectUri=profile.redirectUri||location.origin+'/';
+    connectionDrafts[role]={fields,name:profile.name||'',loadedMetadataUrl:fields.connectionMode==='discovery'&&fields.discoveryLoadedAt?fields.metadataUrl:'',discoveryLoadedAt:fields.discoveryLoadedAt,
+      secretHint:profile.hasClientSecret?'Saved securely — leave blank to reuse':'Optional for public clients',open:false,
+      status:profile.configurationUnavailable?'Saved configuration unavailable. Enter connection details and save to recreate it.':'Saved connection selection restored after sign-in.',
+      discoveryStatus:'Using saved provider endpoints. Refresh only when needed.'};
+    delete pendingExchangeProfiles[role];
+  }
 }
 export function preparePlaygroundFromSource() {
   const source = connectionContext === 'source' ? captureConnection() : connectionDrafts.source;
@@ -100,6 +126,9 @@ export function renderConnectionContexts() {
     const profile = profiles.find(item => item.id === config.profileId);
     $('#' + context + 'Summary').textContent = (profile?.name || 'Unsaved connection') + ' · ' + (config.tokenEndpoint || 'Token endpoint not set');
   }
+  const playgroundProfile=contextConnection('playground').profileId;
+  $('#deleteConnection').disabled=!playgroundProfile||deletingProfiles.has(playgroundProfile);
+  $('#deleteProfile').disabled=!activeProfile||deletingProfiles.has(activeProfile);
   onContextsChange();
 }
 
@@ -223,6 +252,7 @@ export async function loadProfiles() {
   const result = await response.json();
   if (!response.ok || !Array.isArray(result)) throw new Error(result.error || 'Could not load profiles.');
   profiles = result;
+  restoreLoadedExchangeProfiles(true);
   renderProfiles();
 }
 export function applyDiscovery(candidate) {
@@ -360,25 +390,37 @@ export function bindConnections(onChange = () => {}) {
     } catch (error) { reportError(error.message); }
     finally { $('#saveProfile').disabled = false; }
   };
-  $('#deleteProfile').onclick = async () => {
-    if (!activeProfile || !confirm('Delete profile “' + $('#profileName').value + '”?')) return;
-    const deletingId = activeProfile, deletingContext = connectionContext, deletingRevision = discoveryRequest;
-    try {
-      const response = await fetch('/api/profiles/' + encodeURIComponent(deletingId), {method:'DELETE'});
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Could not delete profile.');
-      profiles = profiles.filter(profile => profile.id !== deletingId);
-      for (const draft of Object.values(connectionDrafts)) {
-        if (draft.fields.profileId === deletingId) {
-          draft.fields.profileId = '';
-          draft.fields.clientSecret = '';
-          draft.secretHint = 'Optional for public clients';
-          draft.status = 'Profile deleted. Enter credentials to use this unsaved connection.';
-        }
+  $('#deleteProfile').onclick = () => deleteSavedConnection(connectionContext);
+  $('#deleteConnection').onclick = () => deleteSavedConnection('playground');
+}
+export async function deleteSavedConnection(context) {
+  const deletingId=contextConnection(context).profileId;
+  if(!deletingId||deletingProfiles.has(deletingId))return;
+  const name=profiles.find(profile=>profile.id===deletingId)?.name||deletingId;
+  if(!confirm('Delete saved connection “'+name+'”? It will be removed from Playground, Source and Target selections.'))return;
+  deletingProfiles.add(deletingId);renderConnectionContexts();
+  try {
+    const response=await fetch('/api/profiles/'+encodeURIComponent(deletingId),{method:'DELETE'});
+    const data=await response.json();
+    if(!response.ok)throw Error(data.error||'Could not delete saved connection.');
+    profiles=profiles.filter(profile=>profile.id!==deletingId);
+    for(const draft of Object.values(connectionDrafts)){
+      if(draft.fields.profileId===deletingId){
+        draft.fields.profileId='';draft.fields.clientSecret='';
+        draft.secretHint='Optional for public clients';
+        draft.status='Saved connection deleted. Enter credentials to use this unsaved connection.';
       }
-      if (connectionContext === deletingContext && discoveryRequest === deletingRevision) resetConnection();
-      renderProfiles();
-      addTrace('Profile deleted',{id:data.deleted});
-    } catch (error) { reportError(error.message); }
-  };
+    }
+    if(activeProfile===deletingId){
+      invalidateDiscovery();activeProfile='';setConnectionValue('clientSecret','');
+      $('[data-connection="clientSecret"]').placeholder='Optional for public clients';
+      $('#connectionStatus').textContent='Saved connection deleted. Enter credentials to use this unsaved connection.';
+    }
+    renderProfiles();renderConnectionSummary();
+    addTrace('Profile deleted',{id:deletingId});
+  } catch(error){
+    if(connectionContext===context)reportError(error.message);else setStatus(error.message);
+  } finally {
+    deletingProfiles.delete(deletingId);renderConnectionContexts();
+  }
 }

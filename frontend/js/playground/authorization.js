@@ -2,7 +2,7 @@ import {$, setStatus} from '../dom.js';
 import {state} from '../state.js';
 import {readSession} from '../session.js';
 import {random, challenge} from '../security/pkce.js';
-import {connectionError, reportError, restorePendingConnection, renderConnectionMode, switchConnectionContext} from '../connections.js';
+import {connectionError, reportError, restorePendingConnection, renderConnectionMode, switchConnectionContext, exchangeProfileSelections, restoreExchangeProfileSelections} from '../connections.js';
 import {fields, selectFlow, renderFlowGuide} from './flows.js';
 import {normalizePendingAuthorization, restoreAuthorizationOptions} from './authorization-options.js';
 import {requestToken} from './requests.js';
@@ -48,7 +48,7 @@ export async function startAuthorization() {
     }
     for (const [key,value] of Object.entries(parameters)) url.searchParams.set(key,value);
     const traceFlowId = beginAuthorizationTrace(config.flow,config.tokenEndpoint,{method:'GET',url:url.href,parameters},{protocol:config.protocol,pkce:config.pkce});
-    const pending = {...config,state:oauthState,traceFlowId};
+    const pending = {...config,state:oauthState,traceFlowId,exchangeProfileIds:exchangeProfileSelections()};
     if (config.pkce) pending.verifier = verifier;
     if (config.protocol === 'oidc') pending.nonce = nonce;
     sessionStorage.setItem('oauth-playground-pending', JSON.stringify(pending));
@@ -62,6 +62,7 @@ export function handleCallback() {
   if (query.has('code') || query.has('error')) {
     $('#callback').hidden = false;
     const valid = Boolean(pending && query.get('state') === pending.state);
+    if(valid)restoreExchangeProfileSelections(pending.exchangeProfileIds);
     if (pending) {
       switchConnectionContext('playground');
       restorePendingConnection(pending);

@@ -1,0 +1,49 @@
+// Focused OCI JWT exchange settings; drafts and credentials never enter browser storage.
+import {$} from '../dom.js';
+const split=value=>value.trim().split(/\s+/).filter(Boolean);
+const clone=value=>JSON.parse(JSON.stringify(value));
+const TEXT=['clientClaimName','clientClaimValues','accountId','clockSkewSeconds','impersonatingResource','claimPropagations'];
+export function jwtDraft(trust){
+  const values={};for(const key of TEXT)values[key]=Array.isArray(trust?.[key])?trust[key].join('\n'):String(trust?.[key]??'');
+  return {...values,allowImpersonation:trust?.allowImpersonation===true,
+    impersonationServiceUsers:(trust?.impersonationServiceUsers||[]).map((row,index)=>({index,rule:row.rule||'',value:row.value||''})),
+    claimValidations:(trust?.claimValidations||[]).map((row,index)=>({index,name:row.name||'',value:row.value||''}))};
+}
+function node(tag,text){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;return el;}
+export function renderJwtFields(draft,viewing,changed){
+  const container=$('#jwtTrustFields');container.replaceChildren();const v=draft.jwt||(draft.jwt=jwtDraft(draft.baseline)),resource=draft.capability==='jwt-rpst';
+  const description=node('p',resource?'Resource impersonation is explicit. Review impersonatingResource and workload claim restrictions. Existing user and ID-JAG policies are preserved.':'OAuth access-token and UPST trusts share these attributes. Configure user lookup or explicitly enable service-user impersonation.');description.className='hint full';container.append(description);
+  function input(key,label,{area=false,check=false,hint='',type='text'}={}){
+    const wrap=node('label',label),control=node(area?'textarea':'input');control.id='jwtTrust_'+key;if(!area)control.type=check?'checkbox':type;control.autocomplete='off';control.disabled=viewing;
+    if(check){control.checked=v[key];wrap.className='check-label';}else control.value=v[key];
+    control.oninput=control.onchange=()=>{if(control.disabled)return;v[key]=check?control.checked:control.value;changed();if(check)renderJwtFields(draft,viewing,changed);};
+    wrap.append(control);if(hint){const help=node('span',hint);help.className='hint';wrap.append(help);}container.append(wrap);
+  }
+  input('allowImpersonation',resource?'allowImpersonation — resource impersonation':'allowImpersonation — service-user impersonation',{check:true});
+  if(resource)input('impersonatingResource','impersonatingResource *',{hint:'Resource type matched by the incoming workload JWT/request; not a user OCID.'});
+  input('clientClaimName','clientClaimName (optional)',{hint:'JWT claim identifying the calling application, e.g. aud or appid.'});
+  input('clientClaimValues','clientClaimValues (optional)',{area:true,hint:'Allowed values, one per line. Configure together with clientClaimName.'});
+  input('accountId','accountId (optional)',{hint:'External provider account identifier, when applicable.'});
+  input('clockSkewSeconds','clockSkewSeconds (optional)',{type:'number',hint:'Allowed clock skew, 0–300 seconds.'});
+  if(resource)input('claimPropagations','claimPropagations (optional)',{area:true,hint:'At most 3 ext_ claim names carried into RPST.'});
+  function rows(key,keys,limit,title){
+    const section=node('section');section.className='full trust-rule-section';section.append(node('h4',title));
+    v[key].forEach((row,index)=>{
+      const line=node('div');line.className='fields trust-rule-row';
+      for(const name of keys){const label=node('label',name),control=node('input');control.id='jwtTrust_'+key+'_'+index+'_'+name;control.value=row[name];control.disabled=viewing;control.oninput=()=>{row[name]=control.value;changed();};label.append(control);line.append(label);}
+      const remove=node('button','Remove rule');remove.type='button';remove.className='secondary';remove.disabled=viewing;remove.onclick=()=>{v[key].splice(index,1);changed();renderJwtFields(draft,viewing,changed);};line.append(remove);section.append(line);
+    });
+    const add=node('button','Add '+(key==='claimValidations'?'claim validation':'service-user rule'));add.id='jwtTrust_add_'+key;add.type='button';add.className='secondary';add.disabled=viewing||v[key].length>=limit;add.onclick=()=>{v[key].push({index:null,...Object.fromEntries(keys.map(k=>[k,'']))});changed();renderJwtFields(draft,viewing,changed);};section.append(add);
+    const hint=node('p',key==='claimValidations'?'All name/value conditions must match exactly. Maximum 5 rules.':'rule: e.g. sub eq *. value: existing service-user ID. First matching rule wins; no user is created.');hint.className='hint';section.append(hint);container.append(section);
+  }
+  if(resource)rows('claimValidations',['name','value'],5,'claimValidations (optional)');
+  else if(v.allowImpersonation||v.impersonationServiceUsers.length)rows('impersonationServiceUsers',['rule','value'],20,'impersonationServiceUsers');
+}
+export function jwtPayload(draft){
+  const v=draft.values,j=draft.jwt||jwtDraft(draft.baseline);
+  return {capabilityEdit:{capability:draft.capability,baseline:clone(draft.baseline),
+    common:{name:v.name,description:v.description,issuer:v.issuer,active:v.active},
+    verification:{keyMethod:v.keyMethod,publicKeyEndpoint:v.publicKeyEndpoint,publicCertificate:v.publicCertificate},
+    settings:{...clone(j),oauthClients:split(v.oauthClients),clientClaimValues:j.clientClaimValues.split(/\r?\n/).map(value=>value.trim()).filter(Boolean),claimPropagations:split(j.claimPropagations),
+      clockSkewSeconds:j.clockSkewSeconds===''?'':Number(j.clockSkewSeconds),subjectClaimName:v.subjectClaimName,subjectMappingAttribute:v.subjectMappingAttribute}}};
+}

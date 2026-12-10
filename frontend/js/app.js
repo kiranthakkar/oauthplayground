@@ -1,3 +1,4 @@
+import {bindProviderConfiguration, loadProviderTools} from './provider-configuration.js';
 import {bindExchanges, useIdJagInNextExchange, usePlaygroundIdToken} from './exchanges.js';
 // Application wiring only; modules own connection, flow and response behavior.
 import {$, $$, setStatus} from './dom.js';
@@ -16,6 +17,7 @@ import {addTrace, renderTrace, copyTrace, clearTrace} from './components/trace.j
 export function bindControls() {
   bindConnections(renderAuthorizationWarning);
   bindExchanges();
+  bindProviderConfiguration();
   bindIdJagHandoff(useIdJagInNextExchange);
   bindIdTokenHandoff(usePlaygroundIdToken);
   bindRefreshAction(refreshAccessToken);
@@ -23,7 +25,10 @@ export function bindControls() {
   bindDeviceAuthorization();
   bindApiTester(flow => tokenResultsByFlow[flow]);
   bindAuthorizationOptions(() => { renderFlowGuide(); renderTokenResult(); });
-  $$('[data-workspace]').forEach(button => button.onclick = () => selectWorkspace(button.dataset.workspace));
+  $$('[data-workspace]').forEach(button => button.onclick = () => {
+    selectWorkspace(button.dataset.workspace);
+    if (button.dataset.workspace === 'configure') loadProviderTools();
+  });
   $('#backToPlayground').onclick = () => selectWorkspace('playground');
   $$('[data-flow]').forEach(button => button.onclick = () => {
     selectFlow(button.dataset.flow);

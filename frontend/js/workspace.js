@@ -14,7 +14,7 @@ export const flowWorkspaces = {
 const workspaceLabels = {
   playground: ['Grant flows', 'Standard protocol flows. Your choice of identity provider.'],
   exchanges: ['Token exchanges', 'Choose independent source and target connections. Providers must support the requested exchange.'],
-  configure: ['Provider administration', 'Coming later. Provider management will be separate from protocol testing.'],
+  configure: ['Trust configuration', 'Provider-specific trusts. One shared record can support multiple capabilities.'],
 };
 
 export function renderWorkspace() {

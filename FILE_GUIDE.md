@@ -1,6 +1,6 @@
 # OAuth Playground file guide
 
-This guide explains the current modular application and identifies optional cleanup items. Use it to find the right file before making a change. The application runs locally with no frontend build step; Provider Configuration remains a placeholder.
+This guide explains the current modular application and identifies optional cleanup items. Use it to find the right file before making a change. The application runs locally with no frontend build step; Provider Configuration supports reviewed OCI IAM ID-JAG trust changes.
 
 ## Where to start reading
 
@@ -90,7 +90,7 @@ Keep these markers as part of the chosen package structure.
 
 | File | Purpose |
 | --- | --- |
-| `frontend/index.html` | The actual app shell: three-area navigation, shared connection editor, five operation forms, including unified OAuth/OIDC Authorization Code, provider placeholder and collapsible trace container. |
+| `frontend/index.html` | The actual app shell: three-area navigation, shared connection editor, five operation forms, including unified OAuth/OIDC Authorization Code, OCI trust administration and collapsible trace container. |
 | `frontend/styles/app.css` | Application styling: desktop/mobile layout, navigation, forms, disabled connection fields, token cards and grouped trace disclosures. |
 | `frontend/js/main.js` | Browser entry point. Imports and calls application initialization. |
 | `frontend/js/app.js` | Wires user controls to their owning modules, initializes the page, restores callbacks and starts profile/storage-status loading. |
@@ -101,7 +101,7 @@ Keep these markers as part of the chosen package structure.
 
 | File | Purpose |
 | --- | --- |
-| `frontend/js/exchanges.js` | Wires source/target exchange requests, audience suggestions, Source-to-Playground OIDC preparation, Playground ID-token and ID-JAG handoffs, and local pasted-token decoding; independent of provider administration. |
+| `frontend/js/exchanges.js` | Wires source/target exchange requests, audience suggestions, Source-to-Playground OIDC preparation, Playground ID-token and ID-JAG handoffs, and local pasted-token decoding/clearing; independent of provider administration. |
 | `frontend/js/connections.js` | Owns independent Playground/source/target connection drafts through one context-labelled editor, profile selection/save/delete, discovery loading/review, stale-response protection, applicability rules and compact connection summary. |
 | `frontend/js/api.js` | Sends JSON POST requests to the local API and supports optional headers such as trace version/correlation. Callers handle response parsing and operation-specific errors. |
 | `frontend/js/dom.js` | Shared element-selection, HTML-escaping and status-display helpers. |
@@ -167,7 +167,7 @@ The audit found no unused application source files from the original single-file
 - The old root-level `index.html` was already removed during extraction. The active shell is `frontend/index.html`.
 - Root-level `server.py` is intentionally retained as the small entry point, not as a second backend.
 - Legacy profile migration and empty-store compatibility code are deliberately retained to protect existing saved data. They are required by the contributor guide and covered by tests.
-- Provider Configuration is only placeholder markup within the current frontend; there are no unused provider adapters to remove.
+- Provider Configuration uses the active OCI IAM adapter and generic frontend administration module; retain these files.
 
 Cleanup completed after the audit: the obsolete standalone mockup (`work/mockups/oauth-workspace.html`) and generated project bytecode caches were removed. The empty mockup/work directories were removed as well. The implemented frontend is now the UI reference. No active application source, configuration, saved profiles, lock files, virtual environment or Git history was removed. Python may recreate ignored bytecode caches during normal execution.
 
@@ -184,6 +184,53 @@ Cleanup completed after the audit: the obsolete standalone mockup (`work/mockups
 | Token cards, copying, decoding or clearing | `frontend/js/components/api-tester.js` | Owns the collapsed Test an API panel, per-flow URLs/responses, latest-token GET requests, async/clear guards and grouped API trace correlation. Receives token lookup through app wiring. |
 | `frontend/js/components/tokens.js`. |
 | A new public JavaScript module | Its owning frontend folder, imports, and the explicit allowlist in `backend/http/routes.py`. |
-| Provider administration | Review `ARCHITECTURE.md` first. Its provider adapter contract is planned work, not an existing implementation. |
+| Provider administration | Review `ARCHITECTURE.md` first. Its initial ID-JAG trust-pair adapter contract is implemented in backend/providers; broader management workflows remain planned. |
 
 When adding, moving or removing project files, update this guide and README as appropriate. Follow `AGENTS.md` for verification and preservation rules.
+
+## Provider administration files
+
+| File | Purpose |
+| --- | --- |
+| `backend/providers/__init__.py` | Administration package boundary, independent from OAuth execution. |
+| `backend/providers/registry.py` | Discovers trusted installed adapter files and validates contract versions/duplicate IDs. |
+| `backend/providers/errors.py` | Safe management errors and provider status/request-ID diagnostics. |
+| `backend/providers/client.py` | HTTPS management transport, domain-bound bearer credentials, bounded reads/pagination and credential-echo removal. |
+| `backend/providers/service.py` | Expiring server-retained plans, current-state checks, duplicate/concurrent apply guards and per-domain outcomes. |
+| `backend/providers/adapters/__init__.py` | Trusted adapter package discovery location. |
+| `backend/providers/adapters/oci_iam.py` | OCI ID-JAG source/target trust schema, optional catalog reads and SCIM create/update operations. |
+| `backend/http/provider_routes.py` | Administrative route dispatcher and exact Host/Origin/CSRF/request-size boundary. |
+| `frontend/js/provider-configuration.js` | Provider descriptors, single-domain integration, Playground token handoff, authoritative review and legacy API/descriptor compatibility. |
+| `tests/test_providers.py` | Synthetic management API, plan/concurrency/failure/credential tests and real local HTTP boundary checks. |
+| `frontend/js/providers/trust-wizard.js` | Legacy Source/Target descriptor workflow compatibility; active OCI UI delegates domain sessions to domain-workspace.js. |
+| `tests/test_trust_credentials.py` | Transient bearer plan isolation, retired saved-admin endpoint rejection and private-module boundaries. |
+
+| New file | Purpose |
+| --- | --- |
+| backend/providers/adapters/_oci_source.py | Unified outbound Source field descriptors, bounded multi-client policies, optional settings, certificate normalization and guarded policy merging. Private helper excluded from adapter discovery. |
+| frontend/js/providers/source-trust.js | Page-memory outbound policy editor, read-only population, original-row bindings and add/remove controls. |
+| tests/test_source_creation.py | Synthetic complete Source creation, reviewed JSON/write equivalence, independent paired settings, certificate and validation regressions. |
+| tests/fixtures/source-public.pem | Synthetic public-only test certificate for PEM/base64 input checks; no private key is retained. |
+
+
+| Direction-aware editor file | Purpose |
+| --- | --- |
+| frontend/js/providers/directional-trust.js | One stable inbound/outbound form, independent management-domain drafts, disabled-field preservation and snapshot serialization. |
+| backend/providers/adapters/_directional_trust.py | Bounded direction-specific request validation, authoritative snapshot checks, preservation of inactive settings and narrow reviewed operations. |
+| tests/test_directional_trust.py | Synthetic inbound/outbound creates and edits, preservation of shared rows, snapshots, issuer changes and duplicate/preflight guards. |
+
+The current OCI capability selects the direction-aware editor; older Source-form modules remain API/UI compatibility paths, hidden for this capability.
+
+| Single-domain workflow file | Purpose |
+| --- | --- |
+| frontend/js/providers/domain-workspace.js | Page-memory provider/origin sessions, draft/token/list restoration, explicit reads and review/apply, cancellation and late-response guards. Uses the existing single-domain API envelope internally. |
+
+The active OCI UI has one domain session selector and five explicit Playground token destinations. Cached-domain switching keeps the current capability and restores its own draft; legacy paired UI paths are hidden. Cancel restores loaded values or closes Create and cannot roll back Apply.
+
+## Trust capability workspace
+
+- `TRUST_CONFIGURATION.md`: field applicability, shared-record classification, management API semantics and documentation sources.
+- `frontend/js/providers/trust-capabilities.js`: capability labels and compatible-configuration classification for OCI trust records.
+- `frontend/js/providers/jwt-trust.js`: focused OAuth/UPST/RPST settings and structured impersonation/claim-rule controls.
+- `backend/providers/adapters/_trust_capabilities.py`: trusted capability descriptors, validated JWT trust plans, precise client/rule removals and read-back matching.
+- `tests/test_trust_capabilities.py`: synthetic capability, shared-setting preservation and uncertain-write regressions.

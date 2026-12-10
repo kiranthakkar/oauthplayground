@@ -15,6 +15,7 @@ OAuth Playground is a loopback-only developer utility for exercising OAuth and O
 - Local encoded-token copy and optional JWT payload/header decoding. Decoding does not verify signatures.
 - Grouped execution traces with browser-to-relay and actual relay-to-IdP observations, redacted by default.
 - Encrypted saved connection profiles using OCI KMS through AgentSafe.
+- Capability-specific OCI Trust Configuration with transient admin-token handoffs and reviewed create/update/delete operations.
 
 ## Run locally
 
@@ -53,7 +54,7 @@ The profile file format and encrypted keys are unchanged. Provider adapters and 
 
 - **Playground** contains Authorization Code, Device Authorization and Client Credentials. Authorization Code has OAuth/OIDC and PKCE controls; each grant keeps its own inputs/results.
 - **Token Exchanges** contains ID token to ID-JAG and ID-JAG to access token. Select source and target connections independently; provider support and trust configuration are still required.
-- **Provider Configuration** is a placeholder for future provider administration. OCI IAM Domains and Okta are shown as planned integrations. This screen has no management connection, APIs or write actions.
+- **Trust Configuration** manages paired, Source-only and Target-only OCI IAM ID-JAG trusts through create/read → prepare → review → apply, with independent Source allow-lists and optional Target catalog browsing. Other provider adapters can be installed later.
 
 Each protocol workspace remembers its last selected flow while the page is open. Switching areas preserves the Playground connection, independent source/target connection drafts, unsaved flow inputs and flow-specific results. Authorization callbacks reopen their originating grant flow.
 
@@ -82,17 +83,17 @@ connection and saved profile. The authorization-code screens enable them again.
 Discovery-loaded endpoints stay read-only in every tab.
 In Token Exchanges, select a source profile (the IdP issuing the ID-JAG) and a target profile (the authorization server redeeming it). Each side also supports an unsaved connection, and either step works independently. Both selectors use the same saved-profile collection; the profiles themselves have no permanent source/target role. Playground retains its own connection.
 
-The first exchange requires **Audience — target authorization server**, distinct from the recommended **Resource** API URL. Audience is prefilled from the target issuer when available, accepts configured identifiers such as URNs, and stays unchanged after manual edits. **Use target issuer** explicitly replaces it with the target's current issuer. Audience, resource, scopes and pasted tokens are experiment inputs, not profile fields.
+The first exchange accepts an optional **Audience — target authorization server**, distinct from the recommended **Resource** API URL. Blank audience is omitted; the provider enforces its own requirements. Audience is suggested from the target issuer when available, accepts configured identifiers such as URNs, and stays unchanged after manual edits, including an explicitly cleared value. **Use target issuer** explicitly replaces it with the target's current issuer. Audience, resource, scopes and pasted tokens are experiment inputs, not profile fields.
 
 **Get ID token via Playground** on the first exchange prepares Authorization Code in OIDC mode using Source. It confirms replacement of different existing Playground connection settings, retains PKCE and other authorization options, and adds the openid scope. Target and exchange inputs stay unchanged. Review the prepared settings and start sign-in yourself; this action makes no request and saves no profile.
 
 A successful Playground OIDC response (or Device Authorization response with an ID token) offers **Use for ID-JAG exchange** on the ID-token card. It carries the encoded ID token and its issuing connection snapshot into Source, including a saved-profile reference when applicable. Different existing Source settings or unsaved edits require confirmation before replacement; cancelling leaves everything unchanged. Target is preserved. This action prepares the form without sending a request or saving a profile.
 
-Both pasted-token inputs offer a **Show decoded** checkbox. Decoding is local, never verifies the signature, and leaves the encoded input used for requests unchanged. The existing response-card decode controls remain available.
+Both pasted-token inputs offer a **Show decoded** checkbox and a **Clear** button. Clear removes only that input and its decoded preview; connection settings, scopes, other inputs, token results and traces remain intact. Decoding is local, never verifies the signature, and leaves the encoded input used for requests unchanged. The existing response-card decode controls remain available.
 
-After a successful ID-JAG response, **Use in next exchange** copies the latest ID-JAG into the redemption form and selects that step. It does not send a request or copy source credentials to the target. Review the target and its scopes, then execute the exchange. Connection drafts and tokens stay in page memory; reload clears these selections and drafts.
+After a successful ID-JAG response, **Continue to ID-JAG → Access token** copies the latest ID-JAG into the redemption form and selects that step. It does not send a request or copy source credentials to the target. Review the target and its scopes, then execute the exchange. Connection drafts and tokens stay in page memory; reload clears these selections and drafts.
 
-These screens implement the ID-token subset of the evolving [ID-JAG draft](https://www.ietf.org/archive/id/draft-ietf-oauth-identity-assertion-authz-grant-06.html), using RFC 8693 and the RFC 7523 JWT bearer grant. They do not establish provider trust or guarantee support; configure trust and client authentication in your providers first. Provider Configuration remains a placeholder.
+These screens implement the ID-token subset of the evolving [ID-JAG draft](https://www.ietf.org/archive/id/draft-ietf-oauth-identity-assertion-authz-grant-06.html), using RFC 8693 and the RFC 7523 JWT bearer grant. They do not establish provider trust or guarantee support; configure trust and client authentication in your providers first. OCI trust setup is available in Provider Configuration; other provider administration capabilities remain future work.
 
 Profiles store the metadata URL, issuer, resolved endpoints, fetch timestamp,
 client ID, client secret, client authentication method and redirect URI. Scopes,
@@ -243,3 +244,105 @@ store; they do not call OCI KMS or use real credentials:
 If your environment is named venv, use venv/bin/python instead. The frontend runner uses Node's VM-module support (verified on Node 24) and enables the required flag itself. No npm install is needed. For a real
 provider test, run the server using your configured environment and load the
 provider's metadata URL in the shared connection panel.
+
+## Trust Configuration
+
+Select a provider in the left sidebar, then a capability. The OCI IAM Domains
+adapter supports ID-JAG inbound, ID-JAG outbound, JWT → OAuth access token,
+JWT → UPST and JWT → RPST configuration. Only installed provider adapters appear;
+the runtime Token Exchanges workspace still has its existing ID-JAG flows.
+
+### Use an access token from Playground
+
+Obtain a bearer token in **Playground → Client Credentials** using an administrative
+client with the required privileges. On its access-token card, **Use token ▾** offers
+each trust capability explicitly. Choosing one opens that page using the issuing
+connection snapshot's HTTPS origin and token; no management request is sent.
+Confirm before replacing a different token already cached for that origin.
+
+**Get admin token via Playground →** selects Client Credentials while retaining
+Playground settings/results and trust drafts. Review the connection and scopes,
+request the token yourself, then use its destination menu to return. Manual token
+paste remains available. Trust setup never acquires or refreshes tokens itself.
+Administrative tokens stay in page memory, separate from saved profiles, server
+plans, administrative history and protocol traces. Retired encrypted admin records
+remain untouched and unused; no separate admin-connection setup is active.
+
+### Browse and edit trusts
+
+1. Select a cached domain, or enter its HTTPS origin and admin access token.
+   **Load trusts** activates that address and reads its trusts. **Create new trust**
+   activates it and opens a local form without a request. Typing never sends a
+   request or transfers a cached token to another domain.
+2. Each capability filters the loaded table by compatible configuration.
+   **Include all trusts** reveals other records locally, preserving the draft.
+   A record can appear under several capabilities. OAuth access-token and UPST
+   trusts share schema attributes, so matching user trusts appear in both views;
+   these labels do not guarantee a successful exchange.
+3. Selecting a trust populates read-only fields. **Edit selected trust** unlocks
+   the capability-specific form. Common fields remain inline; unrelated settings
+   are preserved. **Duplicate as new** requires a new name and starts inactive.
+4. Review the authoritative JSON and field changes, acknowledge their shared-trust
+   impact, then Apply. No runtime clients, users, resources or scopes are created.
+
+Domain switching keeps the capability page you are viewing and restores that
+origin/capability's own draft, selection and filter. **Cancel** restores the loaded
+snapshot or closes a new draft. **Clear selection / Clear form** closes only the
+current selection/form, confirming before discarding unsaved changes. It keeps the
+domain, token, loaded table, filters, other drafts and any required post-Apply read.
+Neither action can undo a submitted Apply.
+
+Inbound ID-JAG requires nested target/source client bindings, signature verification
+and subjectMappingAttribute; subjectClaimName normally uses sub. subjectType is not
+shown or added on inbound creation. A reviewed inbound edit removes the legacy
+subjectType=User that the old form injected. Outbound uses per-client scope/resource
+allow-lists and requires a key source for new JWT trust creation even though
+issuance does not read that key. Source allow-lists do not grant target permissions.
+
+JWT OAuth/UPST forms expose explicit service-user impersonation rules. RPST exposes
+resource impersonation, workload claim validations and claim propagations. Their
+settings are reviewed; no principal is silently created or impersonation silently
+enabled. See [TRUST_CONFIGURATION.md](TRUST_CONFIGURATION.md) for required,
+conditional and optional fields, classification rules, API details and Oracle sources.
+
+### Review, deletion and failure handling
+
+Preparation reads only and retains an authoritative, expiring plan for 15 minutes.
+Apply accepts its ID and explicit domain-bound credentials, rechecks trust/template
+snapshots and uses If-Match when available. Narrow uppercase SCIM PATCH operations
+preserve unrelated settings. Client and policy removals target original values or
+row identities; read-back verification detects ignored or merged updates.
+
+The previously observed live OCI ID-JAG policy-removal issue is not presumed fixed.
+An accepted write with a mismatched or unreadable saved result is uncertain, never
+reported as successful or automatically retried. Load trusts and reconcile before
+preparing again. There is no automatic rollback or cross-domain transaction.
+
+**Delete selected trust** prepares whole-record deletion, including every capability
+and other use. Review names the issuer/domain and detected capabilities, warns of
+other uses and requires acknowledgement. It never force-deletes references.
+
+Administrative history is credential-free and page-memory-only. Plans disappear
+on relay restart; trust drafts and admin tokens disappear on page reload.
+
+### Token and connection navigation
+
+Token-card **Use token** menus retain separate copy/decode/clear controls. ID tokens
+can be handed to ID-JAG issuance, Client Credentials bearer tokens to the five trust
+pages, and ID-JAG tokens to access-token redemption. Handoffs fill forms only.
+
+Get ID token via Playground and the return handoff preserve Source/Target drafts
+during page navigation. OIDC sign-in leaves the page, so pending authorization
+carries only their saved profile IDs. After a state-valid callback and the normal
+profile load, saved selections are restored without additional credential
+persistence or discovery. Newer edits take precedence. Unsaved secrets remain in
+page memory and do not survive a full reload.
+
+Saved connections can be deleted beside the Playground selector or inside Edit
+connection. Source/Target selectors offer editing only. Confirmed deletion removes
+the shared saved reference/secret while retaining endpoint/client drafts as unsaved
+values. Other connections and token results remain intact.
+
+Legacy paired/source request shapes remain internal compatibility paths, not extra
+operational screens. The public test certificate in tests/fixtures/source-public.pem
+is synthetic; no private key is retained or used for live configuration.

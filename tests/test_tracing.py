@@ -110,6 +110,15 @@ class TokenTraceTests(RelayTestCase):
             for private in ("private-code", "private-verifier", "private-id-token", "private-jag-token", "synthetic-secret"):
                 self.assertNotIn(private, json.dumps(trace))
 
+    def test_id_jag_without_audience_trace_matches_actual_omitted_parameter(self):
+        with patch.object(transport,"urlopen",return_value=self.response()) as provider:
+            status,envelope=self.traced({"idToken":"private-id-token","audience":"  ","scope":"read","resource":"https://api.example/"},path="/api/id-token-to-id-jag")
+        self.assertEqual(status,200)
+        parameters=envelope["playgroundTrace"]["provider"]["request"]["parameters"]
+        self.assertNotIn("audience",parameters)
+        self.assertNotIn(b"audience=",provider.call_args.args[0].data)
+        self.assertEqual(parameters["subject_token"],"[redacted]")
+
     def test_local_validation_is_distinct_from_an_upstream_error(self):
         with patch.object(transport, "urlopen") as provider:
             status, envelope = self.traced({"tokenEndpoint": "http://not-allowed.example"})

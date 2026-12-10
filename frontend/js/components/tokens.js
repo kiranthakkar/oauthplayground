@@ -1,4 +1,5 @@
 import {$, setStatus} from '../dom.js';
+import {OCI_CAPABILITIES} from '../providers/trust-capabilities.js';
 import {state} from '../state.js';
 import {authorizationProtocol, authorizationPkce} from '../playground/authorization-options.js';
 import {renderApiTester, clearApiTest} from './api-tester.js';
@@ -6,6 +7,15 @@ import {redact} from '../security/redaction.js';
 
 export let latestTokenResult = null;
 export const tokenResultsByFlow = {};
+let onTrustSetupHandoff = () => {};
+export function bindTrustSetupHandoff(action) { onTrustSetupHandoff=action; }
+export function clientCredentialsHandoffResult() {
+  const result=latestTokenResult;
+  return result?.flow==='twoleg' && result.status>=200 && result.status<300 && !result.body.error &&
+    typeof result.body.access_token==='string' && result.body.access_token.trim() &&
+    (!result.body.token_type || String(result.body.token_type).toLowerCase()==='bearer') &&
+    result.connection?.tokenEndpoint ? result : null;
+}
 let onRefresh = () => {}, onClearTokens = () => {}, onIdJagHandoff = () => {}, onIdTokenHandoff = () => {};
 export function bindIdTokenHandoff(action) { onIdTokenHandoff = action; }
 export function idTokenHandoffResult() {
@@ -31,18 +41,23 @@ export function tokenResultPanel() {
   panel.className = 'token-result';
   panel.setAttribute('aria-label', 'Token exchange response');
   panel.innerHTML = `<div class="section-heading"><h2>Token exchange response</h2><button type="button" class="secondary" id="clearTokens" title="Clear this flow’s displayed response. Does not revoke tokens or clear the request trace.">Clear tokens</button></div>
-    <p class="sub" id="tokenResultStatus"></p><div class="row" id="idJagHandoff" hidden><button type="button" class="secondary" id="useInNextExchange">Use in next exchange →</button></div>
+    <p class="sub" id="tokenResultStatus"></p>
     <div class="fields token-cards">
       <section class="token-card" id="idTokenCard">
         <div class="section-heading"><h3>ID token</h3><button type="button" class="secondary" id="copyIdToken">Copy encoded token</button></div>
         <label class="check-label"><input type="checkbox" id="decodeIdToken"> Show decoded token</label>
         <pre class="token-value" id="idTokenValue"></pre>
-        <div class="row" id="idTokenHandoff" hidden><button type="button" class="secondary" id="useForIdJag">Use for ID-JAG exchange →</button></div>
+        <details class="token-use" id="idTokenHandoff" name="token-use" hidden><summary aria-label="Use ID token">Use token <span aria-hidden="true">▾</span></summary><div class="token-use-options"><button type="button" id="useForIdJag">ID token → ID-JAG exchange</button><p class="hint">Fills the destination form. Review before sending.</p></div></details>
       </section>
       <section class="token-card">
         <div class="section-heading"><h3 id="accessTokenLabel">Access token</h3><button type="button" class="secondary" id="copyAccessToken">Copy encoded token</button></div>
         <label class="check-label"><input type="checkbox" id="decodeAccessToken"> Show decoded token</label>
         <pre class="token-value" id="accessTokenValue"></pre>
+        <details class="token-use" id="accessTokenHandoff" name="token-use" hidden><summary id="accessTokenUseSummary" aria-label="Use access token">Use token <span aria-hidden="true">▾</span></summary><div class="token-use-options">
+          <div id="trustSetupHandoff" hidden><p class="hint">OCI IAM Domains · Trust Configuration</p>${OCI_CAPABILITIES.map((capability,index)=>`<button type="button" id="${index===0?'useForTrustSetup':'useForTrust_'+capability.id}">${capability.label}</button>`).join('')}</div>
+          <div id="idJagHandoff" hidden><button type="button" id="useInNextExchange">ID-JAG → Access token exchange</button></div>
+          <p class="hint">Fills the destination form. Review before sending.</p>
+        </div></details>
       </section>
     </div>
     <section class="token-card refresh-card" id="refreshTokenCard" hidden>
@@ -66,10 +81,25 @@ export function tokenResultPanel() {
     renderTokenResult();
   };
   panel.querySelector('#refreshAccessToken').onclick = () => onRefresh();
-  panel.querySelector('#useForIdJag').onclick = () => onIdTokenHandoff();
-  panel.querySelector('#useInNextExchange').onclick = () => onIdJagHandoff();
+  const useToken = action => () => { closeTokenUseMenus(panel); return action(); };
+  OCI_CAPABILITIES.forEach((capability,index)=>{
+    panel.querySelector(index===0?'#useForTrustSetup':'#useForTrust_'+capability.id).onclick=useToken(()=>onTrustSetupHandoff(capability.id));
+  });
+  panel.querySelector('#useForIdJag').onclick = useToken(() => onIdTokenHandoff());
+  panel.querySelector('#useInNextExchange').onclick = useToken(() => onIdJagHandoff());
+  for (const id of ['idTokenHandoff','accessTokenHandoff']) {
+    const menu=panel.querySelector('#'+id);
+    menu.onkeydown = event => {
+      if (event.key==='Escape' && menu.open) {
+        menu.open=false;menu.querySelector('summary').focus();event.preventDefault();
+      }
+    };
+  }
   panel.querySelector('#clearTokens').onclick = clearTokenResult;
   return panel;
+}
+function closeTokenUseMenus(panel) {
+  for (const id of ['idTokenHandoff','accessTokenHandoff']) panel.querySelector('#'+id).open=false;
 }
 export function clearTokenResult() {
   onClearTokens(state.flow);
@@ -104,6 +134,7 @@ export function copyEncodedToken(key) {
 export function renderTokenResult() {
   latestTokenResult = state.workspace === 'configure' ? null : tokenResultsByFlow[state.flow] || null;
   const existingPanel = document.querySelector('#tokenResult');
+  if (existingPanel) closeTokenUseMenus(existingPanel);
   if (!latestTokenResult) {
     if (existingPanel) existingPanel.hidden = true;
     renderApiTester(null);
@@ -111,8 +142,11 @@ export function renderTokenResult() {
   }
   const {status, body} = latestTokenResult, panel = tokenResultPanel();
   panel.hidden = false;
+  panel.querySelector('#trustSetupHandoff').hidden = !clientCredentialsHandoffResult();
   panel.querySelector('#idTokenHandoff').hidden = !idTokenHandoffResult();
   panel.querySelector('#idJagHandoff').hidden = !(state.flow === 'idjag' && status >= 200 && status < 300 && !body.error && !latestTokenResult.refreshed && typeof body.access_token === 'string' && body.access_token && (!body.issued_token_type || body.issued_token_type === 'urn:ietf:params:oauth:token-type:id-jag'));
+  panel.querySelector('#accessTokenHandoff').hidden = panel.querySelector('#trustSetupHandoff').hidden && panel.querySelector('#idJagHandoff').hidden;
+  panel.querySelector('#accessTokenUseSummary').setAttribute('aria-label',state.flow==='idjag'?'Use ID-JAG token':'Use access token');
   const layout = {...tokenResponseLayout[state.flow]};
   if (state.flow === 'authcode') layout.showIdToken = latestTokenResult.protocol === 'oidc';
   panel.querySelector('#tokenResultStatus').textContent = `HTTP ${status}` + (state.flow === 'authcode' ? (latestTokenResult.refreshed ? ' · Refresh response · Original authorization: ' : ' · Last request: ') + (latestTokenResult.protocol === 'oidc' ? 'OpenID Connect' : 'OAuth 2.0') + ' · PKCE ' + (latestTokenResult.pkce ? 'on (S256)' : 'off') : '');

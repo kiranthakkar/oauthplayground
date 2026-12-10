@@ -12,7 +12,15 @@ export function renderExchangeTokenInput(kind) {
   const preview = $(kind === 'id' ? '#exchangeIdTokenDecoded' : '#exchangeIdJagDecoded');
   preview.hidden = !check.checked;
   const token = $('#' + id + ' [data-key="' + key + '"]').value.trim();
+  $(kind === 'id' ? '#clearExchangeIdToken' : '#clearExchangeIdJag').disabled = !token;
   preview.textContent = check.checked ? (token ? tokenDisplay(token,'decoded') : 'Paste an encoded token to decode it locally.') : '';
+}
+export function clearExchangeTokenInput(kind) {
+  const selector = kind === 'id' ? '#idjag [data-key="idToken"]' : '#jagaccess [data-key="idJagToken"]';
+  $(selector).value = '';
+  $(kind === 'id' ? '#decodeExchangeIdToken' : '#decodeExchangeIdJag').checked = false;
+  renderExchangeTokenInput(kind);
+  setStatus(kind === 'id' ? 'ID token input cleared' : 'ID-JAG input cleared');
 }
 export function getIdTokenViaPlayground() {
   if (!preparePlaygroundFromSource()) return;
@@ -32,7 +40,7 @@ export function usePlaygroundIdToken() {
 let suggestedAudience = '';
 export function renderExchangeConnections() {
   const target = contextConnection('target'), input = $('#exchangeAudience');
-  if (!input.value || input.value === suggestedAudience) {
+  if (suggestedAudience !== null && (!input.value || input.value === suggestedAudience)) {
     input.value = target.issuer || '';
     suggestedAudience = input.value;
   }
@@ -50,7 +58,12 @@ export function useIdJagInNextExchange() {
   $('#jagaccess [data-key="idJagToken"]').value = result.body.access_token;
   renderExchangeTokenInput('jag');
   selectFlow('jagaccess');
-  setStatus('ID-JAG copied to the next exchange. Review target and scopes before sending.');
+  setStatus('ID-JAG ready in the access-token exchange. Review target and scopes before sending.');
+}
+function exchangeInputError(kind,message,input){
+  $(kind==='id'?'#idJagInputStatus':'#jagAccessInputStatus').textContent=message;
+  setStatus('Check exchange inputs');
+  $(input).focus();
 }
 export function bindExchanges() {
   bindConnectionContexts(renderExchangeConnections);
@@ -60,29 +73,37 @@ export function bindExchanges() {
     ['jag','#decodeExchangeIdJag','#jagaccess [data-key="idJagToken"]'],
   ]) {
     $(check).onchange = () => renderExchangeTokenInput(kind);
-    $(input).oninput = () => renderExchangeTokenInput(kind);
+    $(input).oninput = () => {
+      $(kind==='id'?'#idJagInputStatus':'#jagAccessInputStatus').textContent='';
+      renderExchangeTokenInput(kind);
+    };
+    $(kind === 'id' ? '#clearExchangeIdToken' : '#clearExchangeIdJag').onclick = () => clearExchangeTokenInput(kind);
+    renderExchangeTokenInput(kind);
   }
-  $('#exchangeAudience').oninput = () => { suggestedAudience = null; };
+  $('#exchangeAudience').oninput = () => { suggestedAudience = null; $('#idJagInputStatus').textContent=''; };
   $('#useTargetIssuer').onclick = () => {
     $('#exchangeAudience').value = contextConnection('target').issuer || '';
     suggestedAudience = $('#exchangeAudience').value;
+    $('#idJagInputStatus').textContent='';
   };
   $('#exchangeIdJag').onclick = () => {
+    $('#idJagInputStatus').textContent='';
     switchConnectionContext('source');
     const error = connectionError();
     if (error) return reportError(error);
     const idToken = value('idToken'), audience = $('#exchangeAudience').value.trim();
-    if (!idToken) return reportError('An ID token is required.');
-    if (!audience || /\s/.test(audience)) return reportError('Enter one audience identifying the target authorization server.');
+    if (!idToken) return exchangeInputError('id','An ID token is required.','#idjag [data-key="idToken"]');
+    if (audience && /\s/.test(audience)) return exchangeInputError('id','Enter one audience identifier, or leave it blank.','#exchangeAudience');
     const config = fields();
-    return requestToken(config,{},'/api/id-token-to-id-jag',{idToken,audience,scope:config.scopes,resource:value('resource')});
+    return requestToken(config,{},'/api/id-token-to-id-jag',{idToken,...(audience?{audience}:{}),scope:config.scopes,resource:value('resource')});
   };
   $('#exchangeJagAccess').onclick = () => {
+    $('#jagAccessInputStatus').textContent='';
     switchConnectionContext('target');
     const error = connectionError();
     if (error) return reportError(error);
     const idJagToken = value('idJagToken');
-    if (!idJagToken) return reportError('An ID-JAG token is required.');
+    if (!idJagToken) return exchangeInputError('jag','An ID-JAG token is required.','#jagaccess [data-key="idJagToken"]');
     const config = fields();
     return requestToken(config,{},'/api/id-jag-to-access-token',{idJagToken,scope:config.scopes});
   };
