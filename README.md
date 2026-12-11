@@ -1,465 +1,283 @@
 # OAuth Playground
 
-OAuth Playground is a loopback-only developer utility for exercising OAuth and OpenID Connect token flows against an authorization server. It serves one local HTML page and relays token requests; it is intended for test credentials only.
+A local developer tool for testing OAuth/OpenID Connect grants, token exchanges and OCI IAM Domain trust configuration. The browser talks to a Python relay bound to `127.0.0.1`; the relay calls HTTPS provider APIs. There is no frontend build step, and token acquisition uses direct HTTP APIs rather than the OCI SDK.
 
-## Features
+Use test clients and credentials. This MVP is a local development utility, not a hosted or multi-user service.
 
-- One Authorization Code screen with OAuth 2.0/OpenID Connect and PKCE on/off options, state validation, and an OIDC nonce.
-- RFC 8628 Device Authorization with verification instructions, timed polling, stop/restart and grouped traces.
-- OAuth 2.0 Client Credentials (2-legged).
-- RFC 8693 ID token → ID-JAG token exchange.
-- JWT-bearer ID-JAG token → Access token exchange.
-- Collapsible GET API testing with the latest bearer access token and grouped request/response traces.
-- Manual access-token refresh with a masked refresh-token card, issuing-connection binding and refresh-token rotation.
-- Per-flow token responses: switching tabs shows only that tab's most recent response.
-- Local encoded-token copy and optional JWT payload/header decoding. Decoding does not verify signatures.
-- Grouped execution traces with browser-to-relay and actual relay-to-IdP observations, redacted by default.
-- Encrypted saved connection profiles using OCI KMS through AgentSafe.
-- Capability-specific OCI Trust Configuration with transient admin-token handoffs and reviewed create/update/delete operations.
+## Start here
 
-## Run locally
+- [Setup and first run](#setup-and-first-run)
+- [Configure a connection](#configure-a-connection)
+- [Supported flows](#supported-flows)
+- [Token exchange walkthroughs](#token-exchange-walkthroughs)
+- [Trust Configuration](#trust-configuration)
+- [Optional encrypted saved profiles](#optional-encrypted-saved-profiles)
+- [Traces and token handling](#traces-and-token-handling)
+- [Known limitations](#known-limitations)
+- [Troubleshooting](#troubleshooting)
+- [Development and tests](#development-and-tests)
 
-Python 3.11+ is required.
+## Setup and first run
+
+### Prerequisites
+
+- Python **3.11 or newer** and a current browser with JavaScript and WebCrypto enabled.
+- Network access to your test identity provider and APIs. VPN/proxy requirements depend on your environment.
+- A registered test client with the grants, scopes, redirect URI and client authentication appropriate to your test.
+- **Optional:** an OCI configuration profile, Vault crypto endpoint, KMS key and permission to use that key for encrypted saved connections.
+- **For frontend regression tests only:** Node.js; the runner is verified on Node 24. No npm install is needed.
+
+### Install and start
 
 ```sh
-python3 -m venv venv
-venv/bin/python -m pip install -r requirements.txt
-venv/bin/python server.py
+git clone https://github.com/kiranthakkar/oauthplayground.git
+cd oauthplayground
+python3 -m venv .venv-oauthplayground
+.venv-oauthplayground/bin/python -m pip install -r requirements.txt
+.venv-oauthplayground/bin/python server.py
 ```
 
-Open [http://localhost:5177](http://localhost:5177). For authorization-code flows, register that exact URL as a redirect URI with the test identity provider. The server listens only on `127.0.0.1`; token endpoints must use HTTPS.
+If you already have a checkout, start from its directory and skip cloning. The pinned dependency is `agentconfigsafe[oci]==0.2.0`. Installing it is required; configuring OCI storage is optional for unsaved flows.
 
-## Code organization
+Open [http://localhost:5177](http://localhost:5177). Keep the server terminal open; press **Ctrl+C** to stop it. These commands use the virtual environment directly, so activation is unnecessary.
 
-The app uses separate backend and frontend modules without a framework or build step:
+For Authorization Code, register `http://localhost:5177` as a redirect URI on the provider's client and use that exact value in the connection editor. Hostname, port and path must match; do not switch between `localhost` and `127.0.0.1` during sign-in.
 
-| Location | Responsibility |
-| --- | --- |
-| `server.py` | Start the loopback HTTP server; `PORT` still overrides port 5177. |
-| `backend/http/` | Existing API routes, response serialization and explicit public-asset allowlist. |
-| `backend/oauth/` | Provider discovery, grant/exchange request construction and client authentication. |
-| `backend/connections/` | AgentSafe storage, existing profile schema, migration and profile lifecycle. |
-| `backend/shared/` | HTTPS validation, timestamps, errors, provider token transport and sanitized IdP observations. |
-| `frontend/index.html`, `frontend/styles/` | Existing page markup and styling. |
-| `frontend/js/` | Native JavaScript modules for startup, connections, flows, callbacks, token results and traces. |
-| `tests/` | Isolated HTTP/storage checks and a frontend harness that loads the real ES modules. |
+To use another local port:
 
-For a file-by-file explanation, request walkthroughs and the cleanup audit, see [FILE_GUIDE.md](FILE_GUIDE.md).
+```sh
+PORT=5178 .venv-oauthplayground/bin/python server.py
+```
 
-Start the app with the same command above; do not open the HTML directly from disk. Only individually listed frontend assets are public. Add a new browser module to `backend/http/routes.py` when it needs to be served; backend modules, configuration, tests, docs and mockups remain inaccessible.
+Then open [http://localhost:5178](http://localhost:5178) and register/use the corresponding redirect URI. Do not open `frontend/index.html` directly from disk.
 
-The profile file format and encrypted keys are unchanged. Provider adapters and new storage models remain later phases described in [ARCHITECTURE.md](ARCHITECTURE.md).
+### First token without saved profiles
 
-## Workspace navigation
+1. Open **Playground → Client Credentials** and **Edit connection**.
+2. Load your provider's full HTTPS OpenID configuration URL, or choose **Manual endpoints (Advanced)** and enter the HTTPS token endpoint.
+3. Enter the registered client ID, client secret and client authentication method. Choose the method your provider/client supports.
+4. Close the editor with **Done**, enter the required scopes and request a token.
+5. Inspect the result and **Execution trace**. With a bearer access token, expand **Test an API** to send an HTTPS GET.
 
-- **Playground** contains Authorization Code, Device Authorization and Client Credentials. Authorization Code has OAuth/OIDC and PKCE controls; each grant keeps its own inputs/results.
-- **Token Exchanges** contains ID token to ID-JAG and ID-JAG to access token. Select source and target connections independently; provider support and trust configuration are still required.
-- **Trust Configuration** manages paired, Source-only and Target-only OCI IAM ID-JAG trusts through create/read → prepare → review → apply, with independent Source allow-lists and optional Target catalog browsing. Other provider adapters can be installed later.
-
-Each protocol workspace remembers its last selected flow while the page is open. Switching areas preserves the Playground connection, independent source/target connection drafts, unsaved flow inputs and flow-specific results. Authorization callbacks reopen their originating grant flow.
-
-The compact connection bar stays above the request form. **Edit connection** opens the shared editor; **Done** closes it without discarding edits or saving them. **New connection** resets the connection and opens the editor. Use **Save profile** to persist connection settings.
-
-Results appear below the request form. **Clear tokens** removes the active flow's response, without clearing another flow's result or revoking tokens. Expand **Execution trace** at the bottom to inspect a compact row for each attempt. IdP details come first; browser relay details and setup/navigation events stay collapsed until needed.
+Saving a profile is not required for this walkthrough. Provider errors remain visible in the response and trace.
 
 ## Configure a connection
 
-Choose **Edit connection** in Playground, or **Edit source** / **Edit target** in Token Exchanges. Each opens the same editor for the indicated connection. A profile
-represents one authorization server and one registered client.
+A connection represents one authorization server and one registered client. **Playground** has one connection; **Token exchange** has independent **Source** and **Target** connections. All use the same optional saved-profile collection. A saved profile has no permanent source/target role.
 
-1. Paste the full HTTPS OpenID configuration URL, for example
-   https://issuer.example.com/.well-known/openid-configuration.
-2. Click **Load configuration**. The issuer, authorization endpoint and token
-   endpoint are displayed as read-only fields.
-3. Enter your client ID, optional client secret, client authentication method and
-   registered redirect URI.
-4. Optionally name and save the profile, then choose a flow and its scopes.
+1. Open **Edit connection**, **Edit source** or **Edit target**.
+2. In discovery mode, enter a full HTTPS metadata URL, such as `https://issuer.example.com/.well-known/openid-configuration`, then select **Load configuration**.
+3. Check the issuer and discovered endpoints. Enter the client ID, authentication method, secret when required, and redirect URI for Authorization Code.
+4. Optionally name and **Save profile** after configuring encrypted storage. **Done** closes the editor without saving or discarding edits.
 
-Choose **Manual endpoints (Advanced)** for providers without discovery or for
-custom endpoint testing. Token-only flows do not require an authorization
-endpoint. Authorization endpoint and redirect URI are greyed out and disabled in
-Client Credentials and both ID-JAG exchange screens; their values remain in the
-connection and saved profile. The authorization-code screens enable them again.
-Discovery-loaded endpoints stay read-only in every tab.
-In Token Exchanges, select a source profile (the IdP issuing the ID-JAG) and a target profile (the authorization server redeeming it). Each side also supports an unsaved connection, and either step works independently. Both selectors use the same saved-profile collection; the profiles themselves have no permanent source/target role. Playground retains its own connection.
+Client authentication supports **HTTP Basic**, **request body**, or **public client/no secret**. It is independent of PKCE: a confidential client can use both a secret and PKCE. Register the same combination with your provider.
 
-The first exchange accepts an optional **Audience — target authorization server**, distinct from the recommended **Resource** API URL. Blank audience is omitted; the provider enforces its own requirements. Audience is suggested from the target issuer when available, accepts configured identifiers such as URNs, and stays unchanged after manual edits, including an explicitly cleared value. **Use target issuer** explicitly replaces it with the target's current issuer. Audience, resource, scopes and pasted tokens are experiment inputs, not profile fields.
+Discovery is the default; manual endpoints remain available for advanced tests. Unneeded authorization/redirect fields are disabled for token-only flows. Their values remain available for other flows. Discovered core endpoints stay read-only.
 
-**Get ID token via Playground** on the first exchange prepares Authorization Code in OIDC mode using Source. It confirms replacement of different existing Playground connection settings, retains PKCE and other authorization options, and adds the openid scope. Target and exchange inputs stay unchanged. Review the prepared settings and start sign-in yourself; this action makes no request and saves no profile.
+Loading a saved profile uses its saved endpoint snapshot without refreshing discovery. **Refresh provider configuration** fetches metadata again; changed issuer/endpoints require explicit acceptance and saving. Changing the metadata URL requires successfully loading it before saving or running a flow. If a saved connection's destination/client changes, re-enter its secret or explicitly save the edited connection before reusing its stored secret.
 
-A successful Playground OIDC response (or Device Authorization response with an ID token) offers **Use for ID-JAG exchange** on the ID-token card. It carries the encoded ID token and its issuing connection snapshot into Source, including a saved-profile reference when applicable. Different existing Source settings or unsaved edits require confirmation before replacement; cancelling leaves everything unchanged. Target is preserved. This action prepares the form without sending a request or saving a profile.
+Profiles save provider/client settings, not scopes, prompt, nonce, PKCE options, additional parameters or pasted tokens. Saved connections can be deleted in Playground or the connection editor; deletion affects the shared saved reference, not the remote client or issued tokens.
 
-Both pasted-token inputs offer a **Show decoded** checkbox and a **Clear** button. Clear removes only that input and its decoded preview; connection settings, scopes, other inputs, token results and traces remain intact. Decoding is local, never verifies the signature, and leaves the encoded input used for requests unchanged. The existing response-card decode controls remain available.
+## Supported flows
 
-After a successful ID-JAG response, **Continue to ID-JAG → Access token** copies the latest ID-JAG into the redemption form and selects that step. It does not send a request or copy source credentials to the target. Review the target and its scopes, then execute the exchange. Connection drafts and tokens stay in page memory; reload clears these selections and drafts.
+| Workspace | Flow | Required inputs beyond connection settings | Result |
+| --- | --- | --- | --- |
+| Playground | Authorization Code — OAuth or OIDC | Redirect URI, scopes; optional PKCE and authorization options | Access token; ID token for OIDC when returned |
+| Playground | Client Credentials | Scopes required by the provider | Access token |
+| Playground | Device Authorization (RFC 8628) | Device authorization endpoint; scopes and optional extra parameters | Access token; ID/refresh tokens when returned |
+| Token exchange | ID token → ID-JAG | Source ID token, scopes/resource as configured; optional audience | ID-JAG returned in `access_token` |
+| Token exchange | ID-JAG → Access token | ID-JAG, Target connection, target scopes | Access token |
+| Token exchange | JWT → OAuth access token | Source JWT, Target connection, target scopes | Bearer access token |
+| Token exchange | JWT → UPST | Source JWT, Target connection, workload public key | OCI User Principal Session Token |
+| Token exchange | JWT → RPST | Source JWT, Target connection, workload public key; `res_type` in request or JWT | OCI Resource Principal Session Token |
 
-These screens implement the ID-token subset of the evolving [ID-JAG draft](https://www.ietf.org/archive/id/draft-ietf-oauth-identity-assertion-authz-grant-06.html), using RFC 8693 and the RFC 7523 JWT bearer grant. They do not establish provider trust or guarantee support; configure trust and client authentication in your providers first. OCI trust setup is available in Provider Configuration; other provider administration capabilities remain future work.
+The OAuth/OIDC grants use protocol-based requests; actual support and policies vary by provider. ID-JAG needs provider support and trust. JWT → OAuth, UPST and RPST currently use OCI-specific exchange contracts; they are not advertised as universal IdP features.
 
-Profiles store the metadata URL, issuer, resolved endpoints, fetch timestamp,
-client ID, client secret, client authentication method and redirect URI. Scopes,
-nonce, prompt, extra authorization parameters and pasted tokens are not saved.
-Loading a profile uses its saved endpoints without contacting the metadata URL.
-Use **Refresh provider configuration** to fetch again; changed issuer/endpoints
-must be reviewed and explicitly applied, then saved to persist.
+### Authorization Code
 
-Changing the metadata URL requires loading that URL before saving or running a
-flow. Failed discovery preserves the previous endpoints. Unsaved connection
-edits are used for token requests; when changing a saved connection's client ID
-or token endpoint, re-enter its secret or explicitly save the edited connection
-before reusing its stored secret. Saved secrets are never returned to the browser.
+Defaults to **OIDC with S256 PKCE**. OAuth/OIDC and PKCE on/off are separate from client authentication. Public client with PKCE disabled is available for testing and displays a warning. State is validated on callback. OIDC adds `openid` and exposes nonce/prompt options; provider support determines accepted values.
 
-Discovery uses a local relay, requires HTTPS (including redirects), limits
-responses to 1 MiB and does not depend on AgentSafe. It resolves connection
-settings; it does not verify token signatures or validate the ID-token nonce.
-An explicit metadata URL may have a different hostname from the returned issuer,
-as in [Oracle IDCS metadata](https://docs.oracle.com/en/cloud/paas/identity-cloud/idcsa/op-well-known-openid-configuration-get.html).
-Root-relative endpoint paths are resolved against the fetched document URL.
+### Device Authorization
 
-## Flows and response display
+Discovery loads `device_authorization_endpoint` when advertised. Otherwise enter the documented HTTPS device endpoint in the connection editor, without switching away from discovery. This optional endpoint does not invalidate discovery for the other endpoints. Re-enter the secret before sending it to a changed saved destination.
 
-| Tab | Flow | Response shown |
-| --- | --- | --- |
-| Authorization Code — OIDC | PKCE on (S256) or off | ID token and Access token |
-| Device Authorization | RFC 8628 | Access token, ID token when returned, optional refresh token |
-| 2-legged | Client Credentials | Access token |
-| Authorization Code — OAuth | PKCE on (S256) or off | Access token |
-| ID token → ID-JAG token | RFC 8693 token exchange | ID-JAG token |
-| ID-JAG token → Access token | JWT bearer grant | Access token |
+Select **Request device code**, visit the displayed verification page and enter the user code. Polling waits for the provider interval (5 seconds by default), adds 5 seconds on `slow_down`, and backs off on connection failures. It stops on success, denial, expiry, other errors or **Stop polling**. Switching tabs does not retarget the session; reload stops it.
 
-Authorization Code defaults to **OpenID Connect** with **PKCE on (S256)**. Choose OAuth for API authorization without requesting an ID token. OIDC adds the `openid` scope and shows nonce/prompt settings. Custom scopes and additional authorization parameters are available in the same form.
-
-PKCE and client authentication are separate: choose Basic, request body, or public client in **Edit connection**, according to your client registration. PKCE off sends neither a challenge nor a verifier; your provider may reject that combination. Protocol and PKCE choices stay with the pending authorization and its result even if controls change during a request. They are not saved in connection profiles. Device Authorization is available as a separate grant flow.
-
-The ID-JAG token exchange receives its result in the OAuth `access_token` field, but the UI correctly labels that result **ID-JAG token**. Each tab retains its own latest exchange result; tokens are never displayed in another tab's response panel.
-
-## Device Authorization
-
-Select **Device Authorization** and configure the shared provider/client. Discovery loads `device_authorization_endpoint` when advertised; refresh an older saved snapshot explicitly to discover it and review changes. If it is absent, enter the provider's documented HTTPS device authorization endpoint directly in **Edit connection**, keeping discovery selected. This optional manual value does not invalidate loaded metadata for the other endpoints. When changing this destination for a saved confidential client, re-enter its secret and save the updated connection. Missing device metadata does not block other flows. Enable the device grant on the provider's client registration.
-
-Enter scopes and select **Request device code**. Visit the displayed verification URL on another device/browser and enter the user code, or use **Open verification page** when the provider supplies a complete link. Confirm the code on the provider page matches. The playground does not automatically open links or approve consent. The device code itself is not displayed.
-
-Expand **Additional device authorization parameters** for optional provider-specific fields. Enter one `key=value` per line; for OCI IAM Domains, enter:
+For OCI IAM Domains, the optional **Additional device authorization parameters** section can contain:
 
 ```text
 response_type=device_code
 ```
 
-The section is empty by default. Extras are form-encoded only into the initial device-code request and captured as structured fields in its grouped trace. They do not enter token polling, refresh requests or saved profiles. Scope, client credentials, grants and polling fields are protected; duplicate names and malformed lines are rejected before dispatch. Sensitive extra values follow existing trace redaction rules.
+Extras are `key=value` lines applied only to the initial device request, not polling, refresh or profiles. Duplicate/malformed fields and authentication/grant overrides are rejected.
 
-Polling starts after the provider's interval (5 seconds when omitted). Pending responses continue polling; `slow_down` adds 5 seconds to subsequent intervals; connection failures double the interval. Denial, expiry and other errors stop polling. **Stop polling** cancels local polling; it does not revoke the provider's pending code. Restart explicitly with a new device code.
+### Refresh and API testing
 
-The initiating connection/scopes stay fixed even if you switch profiles or workspaces. Sessions/codes are in page memory only; reloading stops polling. Success publishes tokens only to the device flow and enables refresh/API testing when the returned token types permit them. An ID-token card appears only if returned.
+A returned refresh token enables **Refresh access token**. Refresh uses the issuing connection snapshot and original client authentication, handles rotation, and joins the originating trace. Failed refreshes preserve prior tokens; `invalid_grant` requires new authorization. Refresh-token issuance and consent are provider-specific; `offline_access` alone does not guarantee a refresh token.
 
-Device requests and token polls share one trace group with actual IdP observations. Device/user codes and complete verification links stay redacted in persisted history; the existing bounded retention policy applies to long polling sessions. Client authentication follows the shared connection setting independently of this grant; no redirect URI or PKCE verifier is sent. The initial device request also includes the registered client ID in its form body, including when HTTP Basic is selected; it does not add a body client secret for Basic authentication. Token polling retains the selected authentication method.
+**Test an API** sends GET with the active flow's latest bearer access token. **Test an OCI API**, available for UPST/RPST, signs GET in the browser with the matching generated private key. Both use an HTTPS relay, show bounded sanitized responses, do not follow redirects, and append to the originating trace. ID tokens and intermediate ID-JAG tokens are not bearer API credentials.
 
-## Refreshing access tokens
+## Token exchange walkthroughs
 
-When the provider returns a refresh token, the response includes a **Refresh token** card. It is hidden until you select **Reveal refresh token**; **Copy encoded token** copies the original value. **Refresh access token** sends the standard refresh-token grant manually, using the original provider/client connection even if you change the connection editor. No automatic refresh or background retry runs.
+### ID token → ID-JAG → access token
 
-A replacement refresh token becomes the token used for subsequent refreshes. If the provider omits a replacement, the existing one is retained. Each refresh appears in the originating execution trace. Failed refreshes preserve the previous tokens and show the error; `invalid_grant` or a successful response without an access token requires new authorization. A refreshed response without an ID token shows it as not returned, rather than reusing an earlier ID token.
+1. Save/select two connections, or enter unsaved drafts: **Source** issues the ID-JAG; **Target** redeems it.
+2. Obtain an ID token through Playground OIDC. Use its token menu to hand it to ID-JAG exchange, or paste a token acquired elsewhere. **Get ID token via Playground** prepares Source settings without starting sign-in.
+3. On **ID token → ID-JAG**, review Source, scopes and resource. Audience is optional, distinct from resource, and omitted when blank. **Use target issuer** fills it explicitly if appropriate for the provider.
+4. Exchange, then use the continuation action to copy the ID-JAG into **ID-JAG → Access token**.
+5. Review Target and its scopes before exchanging. Test the resulting bearer token against the intended API.
 
-Tokens and the issuing connection snapshot stay in page memory, outside saved profiles. **Clear tokens** or reloading removes the flow result and usable refresh credential. Clear tokens keeps trace history under its existing reveal/session rules; persisted traces stay redacted. Client Credentials normally does not issue refresh tokens; the card appears only if the provider actually returns one.
-
-Refresh-token issuance is provider-specific. OCI IAM Domains, Okta and Microsoft Entra commonly use `offline_access` with the necessary application grants/policies and consent. Google uses the additional authorization parameter `access_type=offline`. Enter the scopes/parameters appropriate for your provider; the playground does not silently add them.
-
-## Test an API
-
-After receiving a bearer access token, expand **Test an API** below the token results. Enter an HTTPS API URL and select **Send GET request**. The local relay sends `Authorization: Bearer <latest access token>`, including a newly refreshed token when available. This does not use an ID token or an intermediate ID-JAG token, and no saved client secret is loaded or sent to the API.
-
-API status, relay-to-API duration, selected response headers and JSON/plain-text body appear in their own response area. Errors such as 401/403 and redirects are shown as API responses; redirects are never followed. Bodies are read up to 64 KiB and sanitized using the existing bounded trace policy, including token echoes and sensitive fields. Headers such as Set-Cookie and Authorization are excluded.
-
-The request and actual API response join the originating execution trace under **API GET**, without replacing token results. Each flow remembers its URL, expansion and response for this page. **Clear tokens** also clears its API test; switching to another flow or Provider Configuration preserves the other flows' state. URLs and API responses are not saved in connection profiles. Persisted trace data remains redacted.
-
-## Encrypted profiles
-
-Profiles are optional. Without AgentSafe, one-time unsaved flows still work, but saving, loading, and deleting profiles is unavailable.
-
-Configure AgentSafe once from the project directory with an OCI Vault key your local OCI profile can use:
-
-```sh
-agentsafe init --profile DEFAULT \
-  --crypto-endpoint <vault-crypto-url> \
-  --key-id <key-ocid>
-```
-
-This writes the project-local KMS configuration to `.agentsafe/config`. The playground validates `profile`, `crypto_endpoint`, and `key_id`. When this configuration is valid and `appconfig` does not exist yet, the server automatically creates an empty encrypted-store file with owner-only permissions.
-
-`profiles.json` contains only profile metadata (ID, name, and timestamp). The connection fields described above are stored together as an OCI KMS-encrypted blob in `appconfig`, keyed as `oauth-profile:<profile-id>`. Client secrets are never returned to the browser. Existing plaintext legacy profile data is migrated only after encryption succeeds.
-
-## Security notes
-
-- Use test credentials only.
-- Keep the server loopback-only.
-- The browser keeps pending PKCE state and request traces in session storage.
-- Traces redact tokens, authorization codes, assertions, PKCE verifiers and nonces by default. **Reveal tokens & codes** can reveal browser-side transient values and returned OAuth token fields for the current page. Client secrets, private keys and real Authorization headers stay masked.
-- Token responses are shown separately from traces so they can be copied or decoded locally.
-
-
-## Grouped execution trace
-
-Each token exchange has a unique execution ID connecting two observed hops:
-
-1. **Local relay → IdP:** the method, endpoint, final form parameters and relevant headers from the Python request after client authentication was applied; provider response status, selected headers, sanitized body and hop duration.
-2. **Browser → Local relay:** the JSON request, local response status and browser-observed round-trip duration. When no provider response exists, local error details appear here.
-
-The **Show browser ↔ relay details** checkbox is unchecked by default and controls display only. Both hops remain captured and included in **Copy trace**, using the separate reveal/redaction settings. Selecting it shows the browser section within each exchange; hiding it preserves expanded details.
-
-The flow summary shows its local timestamp, flow name, provider hostname, outcome and browser round-trip duration. Expanding it reveals the IdP hop; request, response and browser details have their own disclosure controls. Expanded detail stays open when another request completes. The optional flow guide and setup/navigation events are collapsed to avoid clutter.
-
-Authorization redirects, callbacks and subsequent code exchanges stay under one sign-in attempt across the callback reload. Repeated code-exchange attempts are nested within that flow. A callback error or invalid state remains non-exchangeable. Other token requests each get their own flow row, including concurrent requests and requests completing after a workspace switch.
-
-Outcomes distinguish an IdP HTTP rejection, a provider connection/timeout failure, an unreadable provider response, local validation/storage failure before dispatch, and a browser-to-relay failure. If the browser loses the relay connection, the UI does not claim whether the IdP received the request. A legacy relay without observations remains usable and is labeled **IdP trace unavailable**.
-
-Token endpoints no longer silently follow redirects. The redirect status and sanitized Location header appear as the provider response, keeping additional requests and credential forwarding out of the exchange.
-
-### Retention and reveal
-
-Trace history stays in browser session storage, separate from profiles and token cards. It retains at most 100 flow/event entries, up to 20 exchanges within an authorization attempt, and 512 KiB of serialized session data. Each flow group is bounded to 64,000 serialized characters. Large response bodies are trimmed first, preserving response status/headers/timing and normal request details. If it is still too large, older completed exchanges are removed first, preserving the newest exchange; the group shows an eviction notice. Only an exceptionally large individual request/context needs structured value-level truncation. Oldest flow/event entries are evicted at the overall history limit. Existing details already omitted by older versions cannot be recovered.
-
-Persisted traces are always redacted, even if reveal is enabled. Legacy traces are redacted on load. Browser-side tokens/codes/verifiers may be revealed only while they remain in the current page's memory; reloading restores the redacted history. IdP request secrets/assertions and client authentication credentials always stay masked. Returned OAuth token fields may be revealed from the token response already available to the page; other IdP response details retain backend sanitization.
-
-**Copy trace** follows the current reveal setting. **Clear trace** removes history without revoking tokens or clearing token cards; an in-flight request does not recreate a cleared trace when it completes. **Clear tokens** remains scoped to the active flow's response and does not clear its trace.
-
-### Local API compatibility
-
-The UI opts into the trace envelope with `X-Playground-Trace: 1` and an `X-Playground-Execution` correlation ID. Token routes keep their HTTP status and return:
-
-```json
-{
-  "playgroundTrace": {"version": 1, "id": "execution-id", "provider": {}},
-  "result": {"status": 200, "body": {"access_token": "..."}}
-}
-```
-
-Trace metadata stays outside provider JSON, including when a provider uses similarly named fields. Callers without the opt-in header keep the original response-body shape. The frontend validates correlation before associating a traced result with its initiating request.
-
-## Verification
-
-The regression checks use synthetic provider responses and an in-memory profile
-store; they do not call OCI KMS or use real credentials:
-
-    .venv-oauthplayground/bin/python -m unittest discover -s tests -v
-    node tests/test_frontend.cjs
-
-If your environment is named venv, use venv/bin/python instead. The frontend runner uses Node's VM-module support (verified on Node 24) and enables the required flag itself. No npm install is needed. For a real
-provider test, run the server using your configured environment and load the
-provider's metadata URL in the shared connection panel.
-
-## Trust Configuration
-
-Select a provider in the left sidebar, then a capability. The OCI IAM Domains
-adapter supports ID-JAG inbound, ID-JAG outbound, combined JWT → OAuth / UPST,
-and JWT → RPST configuration. Only installed provider adapters appear;
-the runtime Token Exchanges workspace still has its existing ID-JAG flows.
-
-### Use an access token from Playground
-
-Obtain a bearer token in **Playground → Client Credentials** using an administrative
-client with the required privileges. On its access-token card, **Use token ▾** offers
-each trust capability explicitly. Choosing one opens that page using the issuing
-connection snapshot's HTTPS origin and token; no management request is sent.
-Confirm before replacing a different token already cached for that origin.
-
-**Get admin token via Playground →** selects Client Credentials while retaining
-Playground settings/results and trust drafts. Review the connection and scopes,
-request the token yourself, then use its destination menu to return. Manual token
-paste remains available. Trust setup never acquires or refreshes tokens itself.
-Administrative tokens stay in page memory, separate from saved profiles, server
-plans, administrative history and protocol traces. Retired encrypted admin records
-remain untouched and unused; no separate admin-connection setup is active.
-
-### Browse and edit trusts
-
-1. Select a cached domain, or enter its HTTPS origin and admin access token.
-   **Load trusts** activates that address and reads its trusts. **Create new trust**
-   activates it and opens a local form without a request. Typing never sends a
-   request or transfers a cached token to another domain.
-2. Each capability filters the loaded table by compatible configuration.
-   **Include all trusts** reveals other records locally, preserving the draft.
-   A record can appear under several capabilities. OAuth access-token and UPST
-   trusts share schema attributes, so matching user trusts appear in both views;
-   these labels do not guarantee a successful exchange.
-3. Selecting a trust populates read-only fields. **Edit selected trust** unlocks
-   the capability-specific form. Common fields remain inline; unrelated settings
-   are preserved. **Duplicate as new** requires a new name and starts inactive.
-4. Review the authoritative JSON and field changes, acknowledge their shared-trust
-   impact, then Apply. No runtime clients, users, resources or scopes are created.
-
-Domain switching keeps the capability page you are viewing and restores that
-origin/capability's own draft, selection and filter. **Cancel** restores the loaded
-snapshot or closes a new draft. **Clear selection / Clear form** closes only the
-current selection/form, confirming before discarding unsaved changes. It keeps the
-domain, token, loaded table, filters, other drafts and any required post-Apply read.
-Neither action can undo a submitted Apply.
-
-Inbound ID-JAG requires nested target/source client bindings, signature verification
-and subjectMappingAttribute; subjectClaimName normally uses sub. subjectType is not
-shown or added on inbound creation. Inbound edits preserve existing subjectType
-values or absence, including User required by shared OAuth/UPST trusts. Outbound uses per-client scope/resource
-allow-lists and requires a key source for new JWT trust creation even though
-issuance does not read that key. Source allow-lists do not grant target permissions.
-
-JWT OAuth/UPST forms expose explicit service-user impersonation rules. RPST exposes
-resource impersonation, workload claim validations and claim propagations. Their
-settings are reviewed; no principal is silently created or impersonation silently
-enabled. See [TRUST_CONFIGURATION.md](TRUST_CONFIGURATION.md) for required,
-conditional and optional fields, classification rules, API details and Oracle sources.
-
-### Review, deletion and failure handling
-
-Preparation reads only and retains an authoritative, expiring plan for 15 minutes.
-Apply accepts its ID and explicit domain-bound credentials, rechecks trust/template
-snapshots and uses If-Match when available. Narrow uppercase SCIM PATCH operations
-preserve unrelated settings. Client and policy removals target original values or
-row identities; read-back verification detects ignored or merged updates.
-
-The previously observed live OCI ID-JAG policy-removal issue is not presumed fixed.
-An accepted write with a mismatched or unreadable saved result is uncertain, never
-reported as successful or automatically retried. Load trusts and reconcile before
-preparing again. There is no automatic rollback or cross-domain transaction.
-
-**Delete selected trust** prepares whole-record deletion, including every capability
-and other use. Review names the issuer/domain and detected capabilities, warns of
-other uses and requires acknowledgement. It never force-deletes references.
-
-Administrative history is credential-free and page-memory-only. Plans disappear
-on relay restart; trust drafts and admin tokens disappear on page reload.
-
-### Token and connection navigation
-
-Token-card **Use token** menus retain separate copy/decode/clear controls. ID tokens
-can be handed to ID-JAG issuance, Client Credentials bearer tokens to the four trust
-pages, and ID-JAG tokens to access-token redemption. Handoffs fill forms only.
-
-Get ID token via Playground and the return handoff preserve Source/Target drafts
-during page navigation. OIDC sign-in leaves the page, so pending authorization
-carries only their saved profile IDs. After a state-valid callback and the normal
-profile load, saved selections are restored without additional credential
-persistence or discovery. Newer edits take precedence. Unsaved secrets remain in
-page memory and do not survive a full reload.
-
-Saved connections can be deleted beside the Playground selector or inside Edit
-connection. Source/Target selectors offer editing only. Confirmed deletion removes
-the shared saved reference/secret while retaining endpoint/client drafts as unsaved
-values. Other connections and token results remain intact.
-
-Legacy paired/source request shapes remain internal compatibility paths, not extra
-operational screens. The public test certificate in tests/fixtures/source-public.pem
-is synthetic; no private key is retained or used for live configuration.
-
-### JWT → UPST
-
-In **Token exchange → JWT → UPST**, Source and Target use the existing independent
-connection drafts. Get a source JWT via Playground (OIDC or Client Credentials),
-then explicitly choose **Use token → JWT → UPST**, or paste a signed JWT directly.
-Only Target supplies the receiving OCI domain and exchange-client authentication.
-
-After returning from sign-in, generate a browser RSA 2048 key pair or paste an RSA
-public key (PUBLIC KEY PEM/base64 SPKI). The private key stays in browser memory;
-**Download private key** explicitly exports it locally. Reload loses the generated
-key. Replacing/clearing the key clears its UPST result; Clear tokens forgets the
-key. Pasted keys require you to retain their matching private key outside the app.
-
-The relay accepts PEM or base64 SPKI public keys and sends `public_key` to OCI as
-one base64 SPKI string without PEM headers or line breaks, matching the OCI SDK
-wire format. Token acquisition still uses direct HTTP APIs, not an SDK signer.
-The grouped trace records both hops and the actual public key sent. Private keys
-never enter requests, profiles or traces. The returned UPST is shown encoded by
-default and can be copied or decoded locally, matching the other token screens.
-UPST is not offered to the Bearer API tester or admin-token handoff.
-
-**Test an OCI API** is a separate collapsed GET-only section under the UPST result.
-It requires the matching browser-generated key; pasted public keys cannot sign.
-Enter an HTTPS OCI API URL and click **Send signed GET**. WebCrypto signs date,
-request target (including query order) and host with RSA-SHA256; the local relay
-forwards only the signed GET, never the private key, and does not follow redirects.
-Responses are bounded and sanitized; the API hop joins the originating UPST trace.
-UPST and signature stay masked in traces even though the token card shows the UPST.
-Clearing/replacing the key or clearing tokens also clears the API test and ignores
-late responses. No SDK or private-key import is used.
-
-Request reference: [Oracle JWT-to-UPST exchange](https://docs.oracle.com/en-us/iaas/Content/Identity/api-getstarted/json_web_token_exchange.htm).
-
-### JWT → RPST
-
-Configure the target trust in **Trust configuration → JWT → RPST** using fixed
-`subjectType=Resource`, explicit `allowImpersonation`, an `impersonatingResource`
-subtype, trusted issuer verification key, allowed OAuth clients and optional
-workload claim validations/propagations. This is independent of UPST user/service-
-user configuration. A User trust cannot be silently converted to a Resource trust.
-
-In **Token exchange → JWT → RPST**, obtain a JWT from the Source IdP via Playground
-where applicable, or paste a JWT acquired elsewhere. Target supplies the receiving
-OCI domain and OAuth client authentication. Set **res_type** to match the target
-trust's `impersonatingResource`, or leave it blank when the JWT already has that
-claim. Optional **rpst_exp** is a lifetime of 20–720 minutes; blank omits it and
-uses Oracle's default (20 minutes).
-
-Generate a browser RSA key after returning from sign-in or paste a public key.
-Copy/Decode/Clear, explicit private-key download, grouped trace and GET-only
-**Test an OCI API** work like UPST, with independent keys, token results, API URLs,
-responses and request state. Clearing RPST does not clear UPST. Private keys stay
-in browser memory; pasted public keys cannot sign API calls. Only Target
-credentials are used for exchange, and no SDK is used.
-
-[Oracle JWT-to-RPST request and trust requirements](https://docs.oracle.com/en-us/iaas/Content/Identity/api-getstarted/token_exchange_grant_type_workload_id-federation.htm).
-
-Use token menus distinguish **Token exchange**, **Trust configuration** and
-**Service users**, in that order. Only eligible groups appear. Trust destinations
-are labelled for OCI IAM Domains; service-user management has its own group.
-Handoffs still only fill the selected destination and never send automatically.
-
-
-## MVP request and review behavior
-
-Token submissions are guarded per flow. Repeated clicks do not dispatch a second
-request; Clear tokens and newer results invalidate older replies while retaining
-actual trace outcomes. Bearer API tests belong to the exact token used to send
-them. Replacing or refreshing that token clears the previous API response while
-keeping the URL and drawer preference.
-
-Manually entered Authorization Code client secrets are retained only in expiring
-relay memory. Before redirecting, the browser stores an opaque context reference,
-state and the required callback/PKCE settings, never the secret. Pending contexts
-expire after 15 minutes. A successful token request retains the bound credentials
-for refresh and explicit same-connection handoffs for up to 12 hours of inactivity.
-They cannot be retargeted to another token endpoint/client or recovered through a
-read API. Relay restart or expiry requires new sign-in. Saving a connection with
-temporary credentials requires explicit secret reentry; opaque references are not
-saved in profiles. Saved-profile sign-in without a typed override continues to use
-the encrypted profile. Old pending browser secrets are discarded on callback and
-require explicit reentry.
-
-Trust review separates **Full JSON request** (the authoritative payload),
-**Expected trust configuration JSON**, **Provider write response JSON · trust
-fields**, and **Saved trust JSON · read back**. The request remains unchanged
-after Apply. Provider IDs, metadata, defaults and unchanged settings make the
-saved representation different from a PATCH body. Successful writes are read
-back and compared with the reviewed fields. Mismatches or failed reads remain
-uncertain, include available observations, and never trigger automatic retries.
-Load trusts explicitly refreshes the editor snapshot.
-
-Generic JSON relay requests are limited to 256 KiB; token responses to 1 MiB.
-Oversized, malformed and incomplete requests fail clearly without dispatching.
-The application remains local and loopback-only. RPST/ID-JAG coexistence policy
-has not changed; the earlier live policy-removal issue remains unresolved.
+Provider trust and client permissions must already be configured. Source allow-lists do not grant Target permissions. Source and Target credentials are not copied between each other during token handoff.
 
 ### JWT → OAuth access token
 
-Use **Token exchange → JWT → OAuth access token**. Obtain a source JWT through
-Playground or paste it directly; only Target supplies the exchange credentials.
-Set target scopes and, if needed, choose the standard JWT subject-token URN in
-advanced settings. OCI defaults to subject_token_type=jwt. The request asks for
-an OAuth access token, uses no workload key, and supports the normal Bearer GET
-API tester. Its runtime screen stays separate from UPST even though their User
-trust configuration is combined.
+Obtain a signed JWT using Source through Playground, or paste one directly. Only **Target** supplies receiving-domain credentials. Enter target scopes and exchange. The advanced subject-token setting supports OCI's `jwt` value or the standard JWT URN. This exchange needs no workload key and offers the bearer API tester.
 
+### JWT → UPST / RPST
 
-## Interface readability
+Use the matching exchange screen and Target OCI connection. Source is only for optional JWT acquisition; a pasted JWT needs no Source connection. The JWT's exact `iss` must match the target trust's issuer.
 
-The navy/blue theme uses system sans-serif UI text and monospace technical values,
-with larger hints and readable disabled fields. Forms stack according to available
-content width so sidebar layouts do not squeeze labels or controls. Long tables
-scroll inside their own panels. Status colors accompany text: blue for neutral
-activity, green for success, amber for warnings/uncertain outcomes and red for
-failures. Outcome colors do not imply token signature verification.
+After returning from sign-in, generate an RSA 2048 key pair in the browser, or paste an RSA public key in PUBLIC KEY PEM/base64 SPKI format. The relay sends `public_key` as base64 SPKI without PEM headers or line breaks. The trust's issuer-verification key is separate from this workload key.
+
+For RPST, set `res_type` to the trust's `impersonatingResource`, or leave it blank if present in the JWT. Optional `rpst_exp` accepts 20–720 minutes; blank omits it.
+
+UPST and RPST have independent keys, results and API-test state. Their tokens are displayed by default. Private keys remain in page memory unless explicitly downloaded; they never enter profiles, relay requests or traces. Reload, clearing tokens or replacing the key loses the usable generated key/result. A pasted public key can obtain a token but cannot sign in-app API tests because private-key import is not supported. Configure OCI IAM authorization separately: obtaining a principal token does not itself grant resource access.
+
+## Trust Configuration
+
+Select **OCI IAM Domains** in the left provider selector, then choose a capability. Other provider administration adapters are not included in this MVP.
+
+| Capability | Purpose and principal fields |
+| --- | --- |
+| ID-JAG outbound | Issue ID-JAG: `idJagEnabled`, client policy rows, permitted scopes/resources and optional audiences. New trusts also need a verification key source, even though outbound issuance does not use it. |
+| ID-JAG inbound | Redeem ID-JAG: trusted issuer/key, target client IDs, accepted source cross-domain client IDs and subject mapping. New requests omit `subjectType`; edits preserve its saved value or absence. |
+| JWT → OAuth / UPST | One combined User trust form: issuer/key, allowed OAuth clients, user mapping or explicitly enabled service-user impersonation. Runtime exchange screens remain separate. |
+| JWT → RPST | Resource trust: issuer/key, explicit resource impersonation, resource subtype and optional workload claim validation/propagation. |
+
+These are capability views of shared trust records. A compatible record can appear in multiple views. **Include all trusts** reveals other loaded records locally so you can select an existing issuer trust and add the intended capability instead of creating a duplicate. Common-field edits can affect every use of that record. User-based OAuth/UPST and Resource-based RPST are not interchangeable; conflicting subject types are rejected.
+
+### Administrative token
+
+Enter the domain's HTTPS origin and paste an authorized admin access token, or choose **Get admin token via Playground**. That action selects Client Credentials without requesting a token or overwriting Playground settings. Review the client/scopes, obtain the token yourself, then choose its **Use token → Trust configuration** destination. **Service users** has its own destination.
+
+Handoffs use the issuing connection's domain snapshot, confirm replacement of a different cached token, and never send management requests automatically. Trust setup neither acquires nor refreshes tokens. Required permissions depend on the requested operation; the application does not grant roles. Service-user creation follows the documented Identity Domain Administrator setup; see the detailed trust guide.
+
+### Create, edit, review and apply
+
+1. Enter the domain/token or select a cached domain. **Load trusts** explicitly reads the list; **Create new trust** opens a local draft. Typing or switching views sends no request.
+2. Selecting a trust shows read-only fields. Choose **Edit selected trust**, **Duplicate as new** or **Create new trust**. Duplicates need a new name and start inactive.
+3. Fill the capability-specific fields. Unrelated existing settings are preserved. Inbound ID-JAG edits preserve `subjectType=User` needed by shared OAuth/UPST trusts.
+4. Prepare and review. Preparation performs reads only and retains an authoritative server plan for 15 minutes. Inspect **Full JSON request** and **Expected trust configuration JSON**, then acknowledge before Apply.
+5. Apply rechecks the loaded snapshot and uses version preconditions when available. It records the provider write response and reads back the saved trust to verify reviewed fields. **Load trusts** explicitly reconciles the editor afterward.
+
+A PATCH operation list and the full saved trust are different representations: provider IDs, metadata, defaults and unchanged fields can appear in saved output. Review preserves the original request separately from **Provider write response JSON · trust fields** and **Saved trust JSON · read back**.
+
+**Cancel** restores the loaded baseline or closes a new draft. **Clear selection / Clear form** closes only the current form, confirming before discarding changes; domain, token, other drafts and history remain. Neither can undo an already submitted Apply.
+
+**Delete selected trust** deletes the entire record, including other capabilities. Its review identifies the issuer/domain and detected uses, warns of shared impact and requires acknowledgement. It does not force-delete references.
+
+There is no cross-domain transaction, automatic rollback or automatic retry of uncertain writes. A mismatched/failed read-back is **unknown**, even after an accepted write. Explicitly reload and reconcile before preparing again.
+
+### Service users
+
+Service users are managed separately from trust editing. Explicitly load the active domain's service users, then **Create new service user** to enter a username and review creation. The application creates no password, memberships or permissions and does not convert ordinary users. OAuth/UPST impersonation rules select an explicitly loaded service user from a dropdown; creation does not automatically change any trust. RPST uses resource impersonation instead.
+
+For required/optional fields, filtering rules, API operations and implementation source references, see [TRUST_CONFIGURATION.md](TRUST_CONFIGURATION.md).
+
+## Optional encrypted saved profiles
+
+Unsaved flows work without configured AgentSafe storage. Saving/loading/deleting profiles requires an OCI profile with access to your Vault crypto endpoint and KMS key. Run initialization **from this checkout's directory**:
+
+```sh
+.venv-oauthplayground/bin/agentsafe init --profile DEFAULT \
+  --crypto-endpoint 'https://YOUR-VAULT-CRYPTO-ENDPOINT' \
+  --key-id 'YOUR-KMS-KEY-OCID'
+```
+
+Replace the placeholders and use your actual OCI profile name. This writes `.agentsafe/config`. The app requires `profile`, `crypto_endpoint` and `key_id`; it creates a secure empty `appconfig` store when configuration is valid and the store is absent.
+
+| Local data | Contents and lifetime |
+| --- | --- |
+| `profiles.json` | Saved profile IDs, names and timestamps; no connection secrets. |
+| `appconfig` | OCI KMS-encrypted connection blobs, including client secrets. |
+| `.agentsafe/config` | Project-local OCI profile, crypto endpoint and key configuration. |
+| Browser page memory | Token results, admin tokens, trust drafts, Source/Target drafts and generated private keys. Reload loses these. |
+| Browser session storage | Redacted trace history and pending authorization settings/opaque credential references; no typed client secret. |
+| Relay memory | Expiring review plans and connection-bound authorization credential contexts; restart loses these. |
+
+Treat the local storage files as machine-specific. This repository currently tracks `.agentsafe/config` and `appconfig`; `.gitignore` only ignores their lock files. Do not commit or share your local changes to these files. Cloned storage is not a substitute for your own OCI configuration/key access. Lock files coordinate storage writes and are not connection profiles.
+
+Typed Authorization Code secrets are retained in bounded relay memory for the redirect: pending contexts expire after 15 minutes, and successful contexts after 12 hours of inactivity. Only an opaque reference is stored with callback settings. Expiry/restart requires new sign-in; saving a temporarily retained secret requires explicit reentry. Saved-profile secrets are never returned to the browser.
+
+## Traces and token handling
+
+Each grouped exchange captures two request/response pairs:
+
+1. **Browser ↔ local relay**: the local API request and reply.
+2. **Local relay ↔ IdP/API**: the actual dispatched upstream request and response, observed in Python.
+
+The upstream hop appears first for readability; expand **Show browser ↔ relay details** to inspect the other pair. This checkbox controls visibility only. **Reveal tokens & codes** is independent; secrets, private keys and real Authorization headers remain masked. Token navigation, refresh and API tests remain associated with their initiating flow even when you switch screens.
+
+For `application/x-www-form-urlencoded`, trace `parameters` are decoded form-body key/value pairs, not URL query parameters. A copied trace is diagnostic JSON, not an executable curl/Postman request; reconstruct the method, headers and correctly encoded body, supplying your own credentials. The browser redirect's actual `/authorize` HTTP response is not intercepted by the local relay.
+
+Persisted traces are always redacted. **Copy trace** follows the current reveal setting for values still available in page memory. Retention is bounded to 100 flow/event entries, 20 exchanges per group, 512 KiB total and 64,000 serialized characters per group. Large response bodies are trimmed first, then older completed exchanges; unusually large individual requests may also be bounded.
+
+**Clear tokens** affects only the active flow and its API test; it does not revoke remote tokens. **Clear trace** removes history without clearing token cards. Local JWT decoding does not verify signatures or establish token validity. Callback state is validated; ID-token nonce validation and signature validation are not implemented.
+
+## Known limitations
+
+- **Local use only:** no remote hosting, multi-user isolation or shared-server deployment support.
+- **Provider support varies:** grants, prompts, scopes, refresh issuance and trust schema fields depend on client registration and the deployed provider version. Protocol-shaped requests do not guarantee support.
+- **OCI administration only:** no Okta/other-provider management adapter, automatic runtime-client creation, resource/scope creation or role assignment. Service-user creation is the separate reviewed exception.
+- **Live OCI policy removal remains unresolved:** OCI has accepted some `idJagClients` PATCH removals while retaining the old policy. Read-back verification reports mismatches as unknown; it does not repair them. Do not treat an HTTP success as proof of removal or blindly retry.
+- **Shared-trust boundaries:** inbound ID-JAG preserves existing OAuth/UPST subject settings. UPST/User and RPST/Resource cannot be configured together by changing one trust's subject type. Further ID-JAG/RPST coexistence work is deferred.
+- **Temporary state:** full reload/sign-in navigation can lose unsaved drafts/results/admin tokens and browser keys. Pending authorization restores saved Source/Target profile selections after a valid callback; it does not persist every exchange draft. Generate workload keys after returning from sign-in.
+- **Storage:** encrypted profiles currently depend on OCI KMS/AgentSafe; there is no alternate local encryption backend. Local config/store files are tracked in this checkout and require care before commits.
+- **Authentication and testing:** no `private_key_jwt` client authentication yet; API testers are GET-only; no private-key import or SDK signer. External IAM permissions are still required for signed OCI API access.
+- **Diagnostics:** traces are bounded, redacted and omit the actual `/authorize` request/response. Token decoding is inspection only, not cryptographic verification.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| Address already in use / cannot bind | Stop the earlier server terminal with Ctrl+C, or choose another `PORT` and update the redirect URI. |
+| Profiles unavailable / AgentSafe initialization error | Unsaved flows still work. Check project-local initialization, OCI profile credentials, KMS permissions and network access. |
+| Load configuration fails | Use the full HTTPS metadata document URL; check VPN/proxy, certificate trust and provider reachability. If using manual endpoints, verify them against your provider. |
+| Connection editor opens instead of running | Read its validation message. A changed metadata URL must be loaded; required endpoints/client settings must be present. |
+| Device endpoint missing from metadata | Enter its documented HTTPS URL in Edit connection. For OCI, add `response_type=device_code` to initial device parameters. |
+| `invalid_client` / provider 401 | Check the receiving client ID, secret, registered authentication method and enabled grant. Target credentials authenticate exchange requests. |
+| ID-JAG rejects audience or prompt | Audience requirements and accepted prompt values are provider-specific. Blank audience is omitted; inspect the provider response rather than assuming a universal value. |
+| Trust not listed in a capability | Select Include all trusts. Classification uses loaded fields and is not an exclusive trust-purpose label. |
+| Exchange uses the wrong issuer | Decode the pasted source JWT locally and compare its exact `iss` with the target trust. Do not accidentally use a Target-domain admin token as the Source JWT. |
+| Apply is unknown or conflicts with a changed trust | Do not retry blindly. Load trusts, inspect saved JSON, reconcile and prepare a fresh review. |
+| Test API returns 401/403 | Check token audience/scopes and API authorization. For OCI, use the matching generated workload key and required tenancy policies. |
+| Key/token/draft disappears after sign-in | Redirects reload the page. Use saved Source/Target connections for restoration; generate workload keys after returning. |
+
+## Development and tests
+
+The backend uses Python modules and the frontend native ES modules, without a framework/build step.
+
+| Location | Responsibility |
+| --- | --- |
+| `server.py` | Loopback startup; default port 5177 with `PORT` override. |
+| `backend/http/` | HTTP routes, management boundaries and explicit public-asset allowlist. |
+| `backend/oauth/` | Discovery, grant/exchange construction, client authentication and temporary authorization contexts. |
+| `backend/connections/` | Encrypted saved profiles and migration. |
+| `backend/providers/` | Provider adapters, administrative reads, reviewed plans, apply and verification. |
+| `backend/shared/` | URL validation, bounded transport, errors and trace sanitization. |
+| `frontend/` | Workspace UI, connections, flow results, trust forms and traces. |
+| `tests/` | Isolated backend and frontend regressions using synthetic provider responses. |
+
+See [FILE_GUIDE.md](FILE_GUIDE.md) for individual files, [ARCHITECTURE.md](ARCHITECTURE.md) for design context, and [AGENTS.md](AGENTS.md) for contributor requirements. Only explicitly allowlisted frontend assets are served; backend code, docs and local storage are not public HTTP files.
+
+Run from the repository root:
+
+```sh
+.venv-oauthplayground/bin/python -m unittest discover -s tests -v
+node tests/test_frontend.cjs
+node --input-type=module --check < frontend/js/main.js
+.venv-oauthplayground/bin/python -m py_compile server.py
+.venv-oauthplayground/bin/python -m compileall -q backend
+```
+
+Use your environment's actual path if named differently. The frontend runner enables Node's VM-module flag itself. Tests do not use real OCI credentials or contact live management APIs. The preceding MVP checkpoint passed **237 backend tests** and **289 frontend checks**; these counts describe that checkpoint, not a substitute for running the current suite. Live-provider smoke tests are separate from synthetic regression coverage.
