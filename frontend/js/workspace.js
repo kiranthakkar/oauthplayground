@@ -9,11 +9,12 @@ export const flowWorkspaces = {
   device: 'playground',
   idjag: 'exchanges',
   jagaccess: 'exchanges',
+  upst: 'exchanges',
 };
 
 const workspaceLabels = {
   playground: ['Grant flows', 'Standard protocol flows. Your choice of identity provider.'],
-  exchanges: ['Token exchanges', 'Choose independent source and target connections. Providers must support the requested exchange.'],
+  exchanges: ['Token exchange', 'Choose independent source and target connections. Providers must support the requested exchange.'],
   configure: ['Trust configuration', 'Provider-specific trusts. One shared record can support multiple capabilities.'],
 };
 

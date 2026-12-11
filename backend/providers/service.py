@@ -49,6 +49,9 @@ class ProviderService:
     def prepare(self, payload):
         adapter, envs = self.adapter(payload), self.environments(payload)
         mode=self.mode(payload)
+        creating=payload["operationId"]=="service-user-create"
+        if creating != (isinstance(payload.get("fields"),dict) and "serviceUserCreate" in payload["fields"]):
+            raise ProviderError("Choose the matching service-user or trust operation.")
         selections = payload.get("trustIds",{})
         if not isinstance(selections,dict) or set(selections)-{"source","target"} or any(not isinstance(value,str) for value in selections.values()):
             raise ProviderError("Invalid trust selections.")
@@ -66,6 +69,8 @@ class ProviderService:
             plan["validationNotice"]="Only the selected capability and common fields are updated. Shared issuer, keys, client lists, subject mapping and impersonation can affect every use of this trust. Impersonation is explicit; no users, resources or clients are created."
         if any(operation["method"]=="DELETE" for operation in operations):
             plan["validationNotice"]="Delete the entire selected trust, including all inbound, outbound and other uses. This cannot be undone here. Referenced resources are not force-deleted."
+        if creating:
+            plan["validationNotice"]="Creates one non-interactive service user. No group memberships, permissions or trust changes are applied. Identity Domain Administrator is required."
         with self.lock:
             self.plans = {key:value for key,value in self.plans.items() if value["expiresAt"] > time() or value["state"] == "applying"}
             if len(self.plans) >= 50:

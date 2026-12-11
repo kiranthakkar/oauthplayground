@@ -55,7 +55,7 @@ export function preparePlaygroundFromSource() {
   const source = connectionContext === 'source' ? captureConnection() : connectionDrafts.source;
   if (!source || !hasConnectionSettings(source.fields)) {
     switchConnectionContext('source');
-    reportError('Choose or configure a Source connection before getting an ID token via Playground.');
+    reportError('Choose or configure a Source connection before getting a token via Playground.');
     return false;
   }
   const existing = connectionContext === 'playground' ? captureConnection() : connectionDrafts.playground;
@@ -75,7 +75,7 @@ export function prepareSourceConnection(connection) {
   const current = contextConnection('source');
   const hasSettings = hasConnectionSettings(current);
   const differs = [...connectionKeys,'profileId'].some(key => (current[key] || '') !== (fields[key] || ''));
-  if (hasSettings && differs && !confirm('Replace existing Source connection settings, including unsaved edits, with the connection that issued this ID token? Target settings will stay unchanged.')) return false;
+  if (hasSettings && differs && !confirm('Replace existing Source connection settings, including unsaved edits, with the connection that issued this token? Target settings will stay unchanged.')) return false;
   if (connectionContext === 'source') {
     // The Playground action normally runs in its own context; keep this helper safe for direct callers.
     switchConnectionContext('playground');

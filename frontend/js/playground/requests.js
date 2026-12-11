@@ -9,7 +9,7 @@ function includeReturnedTokens(provider, body) {
   const safeBody = provider?.response?.body;
   if (!safeBody || typeof safeBody !== 'object' || !body || typeof body !== 'object') return provider;
   const transient = {};
-  for (const key of ['access_token','id_token','refresh_token','token_type','issued_token_type','device_code','user_code']) {
+  for (const key of ['token','access_token','id_token','refresh_token','token_type','issued_token_type','device_code','user_code']) {
     if (Object.hasOwn(safeBody,key) && typeof body[key] === 'string') transient[key] = body[key];
   }
   // Only OAuth token fields already returned to this page may be revealed.

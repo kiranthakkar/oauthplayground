@@ -346,3 +346,36 @@ values. Other connections and token results remain intact.
 Legacy paired/source request shapes remain internal compatibility paths, not extra
 operational screens. The public test certificate in tests/fixtures/source-public.pem
 is synthetic; no private key is retained or used for live configuration.
+
+### JWT → UPST
+
+In **Token exchange → JWT → UPST**, Source and Target use the existing independent
+connection drafts. Get a source JWT via Playground (OIDC or Client Credentials),
+then explicitly choose **Use token → JWT → UPST**, or paste a signed JWT directly.
+Only Target supplies the receiving OCI domain and exchange-client authentication.
+
+After returning from sign-in, generate a browser RSA 2048 key pair or paste an RSA
+public key (PUBLIC KEY PEM/base64 SPKI). The private key stays in browser memory;
+**Download private key** explicitly exports it locally. Reload loses the generated
+key. Replacing/clearing the key clears its UPST result; Clear tokens forgets the
+key. Pasted keys require you to retain their matching private key outside the app.
+
+The relay accepts PEM or base64 SPKI public keys and sends `public_key` to OCI as
+one base64 SPKI string without PEM headers or line breaks, matching the OCI SDK
+wire format. Token acquisition still uses direct HTTP APIs, not an SDK signer.
+The grouped trace records both hops and the actual public key sent. Private keys
+never enter requests, profiles or traces. The returned UPST is shown encoded by
+default and can be copied or decoded locally, matching the other token screens.
+UPST is not offered to the Bearer API tester or admin-token handoff.
+
+**Test an OCI API** is a separate collapsed GET-only section under the UPST result.
+It requires the matching browser-generated key; pasted public keys cannot sign.
+Enter an HTTPS OCI API URL and click **Send signed GET**. WebCrypto signs date,
+request target (including query order) and host with RSA-SHA256; the local relay
+forwards only the signed GET, never the private key, and does not follow redirects.
+Responses are bounded and sanitized; the API hop joins the originating UPST trace.
+UPST and signature stay masked in traces even though the token card shows the UPST.
+Clearing/replacing the key or clearing tokens also clears the API test and ignores
+late responses. No SDK or private-key import is used.
+
+Request reference: [Oracle JWT-to-UPST exchange](https://docs.oracle.com/en-us/iaas/Content/Identity/api-getstarted/json_web_token_exchange.htm).

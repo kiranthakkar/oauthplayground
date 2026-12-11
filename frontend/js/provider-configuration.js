@@ -61,7 +61,7 @@ function renderConditionalFields() {
 }
 export function renderProviderFields() {
   const single=operation()?.singleDomainTrustForm===true;
-  configureSingleDomain({enabled:single,state:providerState,wizard:trustWizard,providerId:()=>selected()?.id,
+  configureSingleDomain({enabled:single,serviceUsers:selected()?.serviceUsers===true,state:providerState,wizard:trustWizard,providerId:()=>selected()?.id,
     send:adminRequest,review:renderProviderPlan,invalidate:invalidateProviderPlan,actions:renderProviderActions,
     payload:()=>directionalPayload(['source']),focused:operation()?.capabilityTrustForm===true,capabilities:operation()?.capabilities||[]});
   if(single){$('#providerDescription').textContent=operation()?.description||'';return;}
@@ -360,7 +360,7 @@ export function getAdminTokenViaPlayground(role) {
   setStatus('Client Credentials ready. Select the administrative connection and review its scopes, then request an access token. Use token → '+(role==='source'?'Source':'Target')+' trust setup brings it back. No request has been sent.');
 }
 export async function usePlaygroundAccessTokenForTrust(role) {
-  const destination=typeof role==='string'&&(role.startsWith('idjag-')||role.startsWith('jwt-'))?role:undefined;
+  const destination=typeof role==='string'&&(role==='service-users'||role.startsWith('idjag-')||role.startsWith('jwt-'))?role:undefined;
   if(role===undefined||destination){
     const result=clientCredentialsHandoffResult(),revision=domainState.revision;
     if(!result||providerState.busy||providerState.loading)return;
@@ -368,10 +368,12 @@ export async function usePlaygroundAccessTokenForTrust(role) {
     try{const url=new URL(result.connection.tokenEndpoint);if(url.protocol!=='https:'||url.username||url.password||url.hash)return;origin=url.origin;}catch{return;}
     await loadProviderTools();
     if(!domainState.enabled||clientCredentialsHandoffResult()!==result||domainState.revision!==revision)return;
-    if(destination&&operation()?.capabilityTrustForm&&!operation().capabilities?.some(item=>item.id===destination))return;
+    if(destination==='service-users'){
+      if(!selected()?.serviceUsers)return;
+    }else if(destination&&operation()?.capabilityTrustForm&&!operation().capabilities?.some(item=>item.id===destination))return;
     if(handoffDomainToken(origin,result.body.access_token.trim(),destination)){
       selectWorkspace('configure');showDomainEditor();
-      message('Access token copied to '+(destination?capabilityLabel(destination):'Trust Configuration')+'. Review the domain and load trusts when ready; nothing was sent automatically.');
+      message('Access token copied to '+(destination==='service-users'?'Service users':destination?capabilityLabel(destination):'Trust Configuration')+'. Review the domain before loading configuration; nothing was sent automatically.');
     }
     return;
   }

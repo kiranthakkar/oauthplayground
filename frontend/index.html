@@ -14,7 +14,7 @@
   </header>
   <nav class="workspace-tabs" aria-label="Workspaces">
     <button type="button" data-workspace="playground" class="active" aria-pressed="true" aria-controls="protocolWorkspace">Playground</button>
-    <button type="button" data-workspace="exchanges" aria-pressed="false" aria-controls="protocolWorkspace">Token Exchanges</button>
+    <button type="button" data-workspace="exchanges" aria-pressed="false" aria-controls="protocolWorkspace">Token exchange</button>
     <button type="button" data-workspace="configure" aria-pressed="false" aria-controls="providerWorkspace">Trust Configuration</button>
   </nav>
   <div class="workspace-layout">
@@ -25,9 +25,10 @@
         <button type="button" data-flow="device">Device Authorization<span>Verify on another device</span></button>
         <button type="button" data-flow="twoleg">Client Credentials<span>Machine-to-machine</span></button>
       </nav>
-      <nav id="exchangeNav" class="flow-nav" aria-label="Token exchanges" hidden>
+      <nav id="exchangeNav" class="flow-nav" aria-label="Token exchange" hidden>
         <button type="button" data-flow="idjag">ID token → ID-JAG<span>Obtain an authorization grant</span></button>
         <button type="button" data-flow="jagaccess">ID-JAG → Access token<span>Redeem at the target domain</span></button>
+        <button type="button" data-flow="upst">JWT → UPST<span>OCI IAM Domains</span></button>
       </nav>
       <div id="configurationNav" hidden><label class="provider-picker">Provider<select id="adminProvider"><option value="">Load provider tools</option></select></label><nav id="trustCapabilityNav" class="flow-nav" aria-label="Trust capabilities"></nav></div>
       <p class="sidebar-note" id="sidebarNote">Standard protocol flows.<br>Your choice of identity provider.</p>
@@ -40,8 +41,8 @@
           <p class="hint connection-summary" id="connectionSummary">Choose a saved connection or edit connection settings to get started.</p>
         </div>
 <section id="exchangeConnections" class="exchange-connections" aria-label="Token exchange connections" hidden>
-  <div class="connection-bar"><label for="sourceProfile">Source connection<select id="sourceProfile"><option value="">New / unsaved connection</option></select></label><div class="connection-actions"><button type="button" class="secondary" id="editSource" aria-expanded="false" aria-controls="connection">Edit source</button></div><p class="hint connection-summary">Identity provider issuing the ID-JAG</p><p class="hint connection-summary" id="sourceSummary"></p></div>
-  <div class="connection-bar"><label for="targetProfile">Target connection<select id="targetProfile"><option value="">New / unsaved connection</option></select></label><div class="connection-actions"><button type="button" class="secondary" id="editTarget" aria-expanded="false" aria-controls="connection">Edit target</button></div><p class="hint connection-summary">Authorization server redeeming the ID-JAG</p><p class="hint connection-summary" id="targetSummary"></p></div>
+  <div class="connection-bar"><label for="sourceProfile">Source connection<select id="sourceProfile"><option value="">New / unsaved connection</option></select></label><div class="connection-actions"><button type="button" class="secondary" id="editSource" aria-expanded="false" aria-controls="connection">Edit source</button></div><p class="hint connection-summary">Identity provider issuing the input token</p><p class="hint connection-summary" id="sourceSummary"></p></div>
+  <div class="connection-bar"><label for="targetProfile">Target connection<select id="targetProfile"><option value="">New / unsaved connection</option></select></label><div class="connection-actions"><button type="button" class="secondary" id="editTarget" aria-expanded="false" aria-controls="connection">Edit target</button></div><p class="hint connection-summary">Authorization server receiving the exchange</p><p class="hint connection-summary" id="targetSummary"></p></div>
 </section>
 <section class="connection-editor" id="connection" aria-labelledby="connectionHeading" hidden>
   <div class="section-heading"><h2 id="connectionHeading">Connection settings</h2><button type="button" class="secondary" id="closeConnection">Done</button></div><p class="sub">Edit the indicated connection. Source, target and Playground settings are retained independently.</p>
@@ -118,6 +119,21 @@
 <div class="flow" id="twoleg"><h2>2-legged OAuth</h2><p class="sub">Machine-to-machine access using the shared connection.</p><div class="fields"><label class="full">Custom scopes<input data-key="customScopes" value="urn:opc:idm:__myscopes__" placeholder="api.read api.write"></label></div><div class="row"><button class="primary token">Request access token →</button></div></div>
 <div class="flow" id="idjag"><h2>ID token to ID-JAG token</h2><p class="sub">Exchange an ID token using the source connection.</p><div class="row"><button type="button" class="secondary" id="getIdTokenViaPlayground">Get ID token via Playground →</button></div><div class="fields"><div class="full"><div class="section-heading"><label for="exchangeIdTokenInput">ID token</label><button type="button" class="secondary" id="clearExchangeIdToken" title="Clear this input and its decoded preview. Does not revoke tokens." disabled>Clear ID token</button></div><textarea id="exchangeIdTokenInput" data-key="idToken" placeholder="Paste the encoded ID token"></textarea></div><div class="full"><label class="check-label"><input type="checkbox" id="decodeExchangeIdToken"> Show decoded ID token</label><pre class="token-value" id="exchangeIdTokenDecoded" hidden></pre></div><label>Scope<input data-key="customScopes"></label><label class="full">Audience — target authorization server (optional)<input data-key="audience" id="exchangeAudience" placeholder="https://authorization-server.example/"><span class="hint">Include when required by your provider. Identifies the target authorization server, distinct from resource. Leave blank to omit the audience parameter.</span></label><div class="full"><button type="button" class="secondary" id="useTargetIssuer">Use target issuer</button></div><label>Resource (recommended)<input data-key="resource" placeholder="https://api.example.com/"></label></div><p class="hint" id="idJagDestination"></p><p class="hint" id="idJagInputStatus" role="alert"></p><div class="row"><button class="primary" id="exchangeIdJag">Exchange for ID-JAG token →</button></div></div>
 <div class="flow" id="jagaccess"><h2>ID-JAG token to Access token</h2><p class="sub">Redeem the ID-JAG using the target connection.</p><div class="fields"><div class="full"><div class="section-heading"><label for="exchangeIdJagInput">ID-JAG token</label><button type="button" class="secondary" id="clearExchangeIdJag" title="Clear this input and its decoded preview. Does not revoke tokens." disabled>Clear ID-JAG token</button></div><textarea id="exchangeIdJagInput" data-key="idJagToken" placeholder="Paste the encoded ID-JAG token"></textarea></div><div class="full"><label class="check-label"><input type="checkbox" id="decodeExchangeIdJag"> Show decoded ID-JAG token</label><pre class="token-value" id="exchangeIdJagDecoded" hidden></pre></div><label class="full">Scope<input data-key="customScopes"></label></div><p class="hint" id="jagAccessDestination"></p><p class="hint" id="jagAccessInputStatus" role="alert"></p><div class="row"><button class="primary" id="exchangeJagAccess">Exchange for access token →</button></div></div>
+<div class="flow" id="upst">
+ <h2>JWT to UPST</h2><p class="sub">Exchange a source JWT at the target OCI IAM domain. The UPST and its matching private key are used for OCI request signing, not Bearer API calls.</p>
+ <div class="fields"><label>Get source JWT using<select id="upstSourceGrant"><option value="authcode">Authorization Code · OIDC</option><option value="twoleg">Client Credentials</option></select></label></div>
+ <div class="row"><button type="button" class="secondary" id="getUpstJwt">Get JWT via Playground →</button></div>
+ <div class="fields"><div class="full"><div class="section-heading"><label for="upstSubjectToken">Source JWT</label><button type="button" class="secondary" id="clearUpstJwt">Clear JWT</button></div><textarea id="upstSubjectToken" autocomplete="off" spellcheck="false" placeholder="Paste a signed source JWT; a Source connection is optional when pasting"></textarea></div></div>
+ <label class="check-label"><input type="checkbox" id="decodeUpstJwt"> Show decoded JWT</label><pre id="upstJwtDecoded" class="token-value" hidden></pre>
+ <section class="trust-draft"><h3>Workload signing key</h3><p class="hint">Generate this after returning from sign-in. Keys stay in this page's memory and are lost on reload. This key is separate from the source provider's JWT-signing key. Download the private key explicitly if you need to use the UPST outside this page.</p>
+ <div class="fields"><label>Public key source<select id="upstKeyMode"><option value="generate">Generate in browser · RSA 2048</option><option value="paste">Paste existing public key</option></select></label></div>
+ <div class="row" id="upstGeneratedActions"><button type="button" class="secondary" id="generateUpstKey">Generate key pair</button><button type="button" class="secondary" id="downloadUpstPrivateKey" disabled>Download private key</button></div>
+ <div class="fields"><label class="full">Public key (PUBLIC KEY PEM or base64 SPKI)<textarea id="upstPublicKey" readonly autocomplete="off" spellcheck="false"></textarea></label></div>
+ <div class="row"><button type="button" class="secondary" id="clearUpstKey">Clear key</button></div><p class="hint" id="upstKeyStatus" role="status">No signing key prepared.</p>
+ </section>
+ <p class="hint" id="upstDestination"></p><p class="hint" id="upstInputStatus" role="alert"></p>
+ <div class="row"><button type="button" class="primary" id="exchangeUpst">Exchange for UPST →</button></div>
+</div>
 
         </section>
       </section>
@@ -139,11 +155,27 @@
  <div class="row"><button type="button" class="secondary" id="getDomainAdminToken">Get admin token via Playground →</button><button type="button" class="primary" id="loadDomainTrusts">Load trusts</button><button type="button" class="secondary" id="clearDomainToken">Clear access token</button></div>
  <p class="hint provider-status" id="domainStatus" role="status" aria-live="polite">Choose a domain or bring an access token from Playground.</p>
  </details>
+ <div id="domainTrustContent">
  <label class="check-label"><input type="checkbox" id="showAllDomainTrusts"> Include all trusts</label><p class="hint" id="domainTrustFilterStatus">Filter: ID-JAG enabled.</p>
  <div class="trust-table-scroll"><table class="trust-table"><thead><tr><th>Trust name</th><th>Issuer</th><th>Active</th><th>Capabilities</th></tr></thead><tbody id="domainTrustRows"><tr><td colspan="4">Load trusts or create a new trust.</td></tr></tbody></table></div>
  <div class="row trust-actions"><button type="button" class="secondary" id="newDomainTrust">Create new trust</button><button type="button" class="secondary" id="editDomainTrust">Edit selected trust</button><button type="button" class="secondary" id="duplicateDomainTrust">Duplicate as new</button><button type="button" class="secondary danger" id="deleteDomainTrust">Delete selected trust</button></div>
  <div id="domainEditorSlot"></div>
  <div class="row"><button type="button" class="primary" id="reviewDomainTrust">Review changes →</button><button type="button" class="secondary" id="cancelDomainTrust" hidden>Cancel</button><button type="button" class="secondary" id="clearDomainTrust" hidden>Clear selection</button></div>
+ </div>
+ <section id="serviceUsersPanel" hidden>
+ <h3>Service users</h3><p class="hint">Non-interactive identities for user impersonation. Creation requires Identity Domain Administrator. No passwords, memberships or permissions are assigned here.</p>
+ <p id="serviceUserListDomain" class="hint"></p><button type="button" class="secondary" id="loadServiceUsers">Load / refresh service users</button>
+ <div class="trust-table-scroll"><table class="trust-table"><thead><tr><th>Username</th><th>User ID</th><th>Active</th></tr></thead><tbody id="serviceUserRows"></tbody></table></div>
+ <div class="row trust-actions"><button type="button" class="secondary" id="newServiceUser">Create new service user</button></div>
+ <section id="serviceUserCreateForm" class="trust-draft" hidden>
+ <h4>Create new service user</h4>
+ <div class="fields"><label>Username<input id="serviceUserName" autocomplete="off" maxlength="255"></label></div>
+ <div class="row"><button type="button" class="primary" id="reviewServiceUser">Review creation →</button><button type="button" class="secondary" id="cancelServiceUserCreate">Cancel</button></div>
+ </section>
+ <p id="serviceUserStatus" role="status" aria-live="polite" class="hint"></p>
+ <section id="serviceUserReview" hidden><h4>Review service-user creation</h4><pre id="serviceUserJson" class="token-value"></pre><label class="check-label"><input type="checkbox" id="serviceUserAck"> I reviewed the domain and request and want to create this service user.</label><div class="row"><button type="button" class="primary" id="applyServiceUser" disabled>Create reviewed service user</button><button type="button" class="secondary" id="cancelServiceUserReview">Cancel review</button></div></section>
+ <details><summary>Last creation outcome</summary><pre id="serviceUserOutcome" class="token-value"></pre></details>
+ </section>
 </section>
 <div id="legacyProviderWorkspace" hidden>
  <section id="providerSourceStep" class="wizard-step">
@@ -202,6 +234,7 @@
  <div id="targetEditorSlot"></div>
  <div class="row wizard-next"><button type="button" class="secondary" id="targetBack">← Source</button><button type="button" class="primary" id="targetNext">Review changes →</button></div>
  </section>
+
 </div>
 <section id="idJagTrustEditor" class="trust-draft" hidden>
  <div class="section-heading"><h3 id="directionalHeading">ID-JAG trust</h3><label id="trustDirectionLabel">Configure direction<select id="trustDirection"><option value="outbound">Outbound · issue ID-JAG</option><option value="inbound">Inbound · redeem ID-JAG</option></select></label></div>
@@ -212,7 +245,7 @@
   <label>Issuer (exact token iss) *<input id="trustEdit_issuer" type="url" autocomplete="off"></label>
   <label class="full">Description<textarea id="trustEdit_description"></textarea></label>
   <label class="check-label"><input id="trustEdit_active" type="checkbox"> Trust active</label>
-  <p class="hint">Type: <strong id="directionalType">JWT</strong> · ID-JAG enabled: <strong id="directionalIdJag">true</strong></p>
+  <p class="hint">Type: <strong id="directionalType">JWT</strong><span id="trustIdJagIndicator"> · ID-JAG enabled: <strong id="directionalIdJag">true</strong></span></p>
   <label>oauthClients — top-level list<select id="trustEdit_oauthMode"><option value="policies">Use policy clients (retain existing clients)</option><option value="custom">Custom list — enter client IDs manually</option><option value="omit">Omit optional field</option></select></label>
   <label>oauthClients<textarea id="trustEdit_oauthClients"></textarea><span class="hint" id="trustOauthHint">Custom list sets this top-level array to the IDs you enter. It does not create clients. ID-JAG authorization uses idJagClients and its nested client lists.</span></label>
  </div>
@@ -225,7 +258,7 @@
   <label class="full">Public certificate (PEM or base64 DER)<textarea id="trustEdit_publicCertificate" spellcheck="false"></textarea></label>
   <label>Subject claim name<input id="trustEdit_subjectClaimName"></label>
   <label>Subject mapping attribute<input id="trustEdit_subjectMappingAttribute"></label>
-  <label id="trustSubjectTypeField">Subject type<select id="trustEdit_subjectType"><option value="">Not configured</option><option value="User">User</option><option value="App">App</option><option value="Resource">Resource</option></select></label>
+  <div id="trustSubjectTypeField"><span>Subject type</span><p><strong id="trustSubjectTypeValue">User</strong></p><p class="hint" id="trustSubjectTypeHint"></p><input id="trustEdit_subjectType" type="hidden"></div>
  </div>
  <div class="fields" id="jwtTrustFields" hidden></div>
  <details><summary>Saved trust JSON (read-only)</summary><pre id="directionalSavedJson" class="token-value"></pre></details>
@@ -245,7 +278,7 @@
     <details id="traceDrawer">
       <summary><span class="trace-title">Execution trace <span class="hint" id="traceSummary">No requests yet</span></span><span class="pill" id="status" role="status" aria-live="polite">Ready</span></summary>
       <div class="trace-body">
-        <p class="hint">Token exchanges, refreshes and API calls grouped by flow. Expand a step to inspect the browser and actual upstream hops. Traces stay in this browser tab.</p>
+        <p class="hint">Token exchange, refreshes and API calls grouped by flow. Expand a step to inspect the browser and actual upstream hops. Traces stay in this browser tab.</p>
         <details class="trace-guide"><summary>Flow guide</summary><ol class="steps" id="steps"></ol></details>
         <div class="trace-tools"><button type="button" class="secondary" id="copyTrace">Copy trace</button><button type="button" class="secondary" id="clearTrace">Clear trace</button><label class="check-label" title="Show browser-to-relay request and response details. Both hops are always captured and included in Copy trace."><input type="checkbox" id="showBrowserRelay"> Show browser ↔ relay details</label><label class="check-label" title="Reveal browser-side tokens, codes and PKCE values for this page. Credentials and IdP request secrets always stay masked."><input type="checkbox" id="showSecrets"> Reveal tokens &amp; codes</label></div>
         <p class="hint trace-policy">Session-only. Credentials stay masked; revealed values are not saved.</p>

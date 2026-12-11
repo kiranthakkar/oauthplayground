@@ -7,7 +7,7 @@ from urllib.parse import quote
 from uuid import uuid5, NAMESPACE_URL
 from backend.providers import client
 from backend.providers.adapters import _oci_source as oci_source
-from backend.providers.adapters import _directional_trust, _trust_capabilities
+from backend.providers.adapters import _directional_trust, _trust_capabilities, _service_users
 from backend.providers.errors import ProviderError
 from backend.shared.urls import https_url
 
@@ -57,10 +57,10 @@ def strings(value, label):
 
 class OciIamAdapter:
     descriptor = {"id":"oci-iam","label":"OCI IAM Domains","version":"1.0","contractVersion":1,
-                  "credentialMethod":"bearer","sourceSigningKeyPath":"/admin/v1/SigningCert/jwk","operations":[{"id":"idjag-trust-pair","label":"ID-JAG source and target trusts",
+                  "serviceUsers":True,"credentialMethod":"bearer","sourceSigningKeyPath":"/admin/v1/SigningCert/jwk","operations":[{"id":"idjag-trust-pair","label":"ID-JAG source and target trusts",
                   "description":"Choose a capability and one domain. Review shared changes before applying. No resources, scopes, clients or users are created.",
                   "fields":FORM_FIELDS,"directionalTrustForm":True,"singleDomainTrustForm":True,
-                  "capabilityTrustForm":True,"capabilities":_trust_capabilities.CAPABILITIES}]}
+                  "capabilityTrustForm":True,"capabilities":_trust_capabilities.CAPABILITIES},{"id":"service-user-create","label":"Create service user","fields":[]}]}
 
     def trusts(self, env):
         return [trust_view(item) for item in client.collection(env, "IdentityPropagationTrusts", attributes=TRUST_ATTRIBUTES)]
@@ -152,6 +152,8 @@ class OciIamAdapter:
         return result
 
     def read(self, env, kind):
+        if kind == "service-users":
+            return _service_users.read(env)
         if kind == "trusts":
             return {"trusts": self.trusts(env)}
         if kind == "resources":
@@ -199,6 +201,8 @@ class OciIamAdapter:
         return entries
 
     def prepare(self, environments, values, selections,mode="both",templates=None):
+        if isinstance(values,dict) and "serviceUserCreate" in values:
+            return _service_users.prepare(environments,values,selections,mode,templates or {})
         if isinstance(values,dict) and "capabilityEdit" in values:
             return _trust_capabilities.prepare(self,environments,values,selections,mode,templates or {})
         if isinstance(values,dict) and "deleteTrust" in values:
@@ -270,6 +274,8 @@ class OciIamAdapter:
         return fields, operations
 
     def preflight(self, env, operation):
+        if operation.get("kind")=="service-user-create":
+            return _service_users.preflight(env,operation)
         if "direction" in operation:
             return _directional_trust.preflight(self,env,operation)
         before, _ = self.selected(env, operation["trustId"], operation["after"]["issuer"],operation["after"]["active"])
@@ -281,6 +287,8 @@ class OciIamAdapter:
             raise ProviderError("Trust changed after preparation. Read fresh configuration and prepare again.",409)
 
     def apply(self, env, operation, plan_id):
+        if operation.get("kind")=="service-user-create":
+            return _service_users.apply(env,operation,plan_id)
         if operation["method"] == "NONE":
             return {"state":"unchanged","trustId":operation["trustId"]}
         headers = {"opc-retry-token":str(uuid5(NAMESPACE_URL,plan_id+operation["role"]))}

@@ -1,3 +1,4 @@
+import {bindUpst,forgetUpstKeys} from './upst.js';
 import {bindProviderConfiguration, loadProviderTools} from './provider-configuration.js';
 import {bindExchanges, useIdJagInNextExchange, usePlaygroundIdToken} from './exchanges.js';
 // Application wiring only; modules own connection, flow and response behavior.
@@ -17,11 +18,12 @@ import {addTrace, renderTrace, copyTrace, clearTrace} from './components/trace.j
 export function bindControls() {
   bindConnections(renderAuthorizationWarning);
   bindExchanges();
+  bindUpst();
   bindProviderConfiguration();
   bindIdJagHandoff(useIdJagInNextExchange);
   bindIdTokenHandoff(usePlaygroundIdToken);
   bindRefreshAction(refreshAccessToken);
-  bindTokenLifecycle(flow => { if (flow === 'device') clearDeviceAuthorization(); });
+  bindTokenLifecycle(flow => { if (flow === 'device') clearDeviceAuthorization();if(flow==='upst')forgetUpstKeys(); });
   bindDeviceAuthorization();
   bindApiTester(flow => tokenResultsByFlow[flow]);
   bindAuthorizationOptions(() => { renderFlowGuide(); renderTokenResult(); });

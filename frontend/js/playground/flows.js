@@ -6,6 +6,7 @@ import {renderTokenResult} from '../components/tokens.js';
 import {authorizationOptions} from './authorization-options.js';
 
 export const steps = {
+  upst: [['Prepare', 'Obtain or paste a source JWT and prepare a workload public key.'], ['Exchange', 'Send to the target OCI domain using its client authentication.'], ['Inspect', 'Review the UPST. Its matching private key signs OCI requests.']],
   authcode: [['Prepare', 'Choose OAuth or OIDC and PKCE settings.'], ['Redirect', 'Sign in with the selected provider.'], ['Callback', 'Validate state and capture the code.'], ['Exchange', 'Relay the code to the token endpoint.']],
   device: [['Request code', 'Request a device code from the selected provider.'], ['Verify', 'Open the verification page and enter the user code.'], ['Poll', 'Wait for approval while respecting the provider interval.'], ['Inspect', 'Review returned tokens, refresh or test an API.']],
   twoleg: [['Prepare', 'Use the shared client connection and these scopes.'], ['Exchange', 'Relay the Client Credentials request.'], ['Inspect', 'Review the access token.']],
@@ -31,7 +32,7 @@ export function selectFlow(key) {
   state.flow = key;
   state.workspace = flowWorkspaces[key];
   state.flowByWorkspace[state.workspace] = key;
-  switchConnectionContext(key === 'idjag' ? 'source' : key === 'jagaccess' ? 'target' : 'playground');
+  switchConnectionContext(key === 'idjag' ? 'source' : ['jagaccess','upst'].includes(key) ? 'target' : 'playground');
   renderWorkspace();
   renderConnectionApplicability();
   $$('[data-flow]').forEach(button => {

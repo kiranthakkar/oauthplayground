@@ -32,8 +32,14 @@ sources are preserved when unchanged. ID-JAG POSTs omit allowImpersonation.
 | ID-JAG inbound | idJagEnabled; idJagClients entries with target idJagOauthClientIds and accepted source inboundIdJagCrossDomainClientId; key; subjectMappingAttribute | Description; subjectClaimName (normally sub); broader top-level oauthClients |
 | ID-JAG outbound | idJagEnabled; idJagClients entries with issuing client IDs, outboundIdJagPermittedScopes and outboundIdJagPermittedResources; schema verification key | Description; top-level oauthClients; optional outboundIdJagAud where supported by the domain schema |
 | JWT → OAuth access token | oauthClients; key; User subject type; user mapping when not impersonating; service-user rules when impersonating | subjectClaimName (defaults to sub at the provider); clientClaimName + clientClaimValues; accountId; clockSkewSeconds |
-| JWT → UPST | Same user-trust configuration as OAuth, including conditional impersonation rules | Same optional user-trust fields |
+| JWT → UPST | Same user-trust configuration as OAuth, including conditional impersonation rules | subjectClaimName; clientClaimName + clientClaimValues |
 | JWT → RPST | Resource subject type; explicit allowImpersonation=true and impersonatingResource for the documented impersonation workflow; key | oauthClients (may be omitted for IPST authentication); client claim restriction; at most 5 claimValidations and 3 ext_ claimPropagations; accountId; clock skew |
+
+Runtime subjectType is displayed as a fixed value, not a disabled dropdown.
+The UPST form hides the unrelated ID-JAG-enabled indicator without changing its
+saved value. UPST does not expose accountId or clockSkewSeconds, and new UPST
+requests omit them. Existing saved values are retained when editing. Other runtime
+forms keep these fields under collapsed Optional advanced settings.
 
 The local clock-skew editor bounds explicit values to 0–300 seconds. This is a
 local input limit, not a published Oracle schema maximum. Domain-specific API
@@ -132,3 +138,27 @@ load, selections are reconstructed from saved profiles without discovery or
 additional credential persistence. Missing/deleted profiles are not restored;
 newer edits made while loading take precedence. Unsaved connection secrets and
 trust/admin drafts remain page-memory-only and do not survive a full page reload.
+
+### Service users
+
+OCI Service users is a separate supporting section. Load users explicitly using
+the active domain token; create with a username and a reviewed minimal Users POST
+setting the Oracle user extension serviceUser=true. Oracle documents Identity
+Domain Administrator for creation. The app assigns no permissions or memberships.
+Preparation and preflight check username uniqueness; creation outcomes use the
+existing expiring reviewed-plan mechanism and are not automatically retried.
+OAuth/UPST impersonation policies provide dropdowns from the loaded
+service-user list. Creation never populates a trust draft automatically. Refresh
+the list after creation; selection updates only the policy draft. RPST uses
+resource impersonation instead. Existing policy IDs remain visible if not loaded.
+
+Playground Client Credentials → Use token → Service users opens this separate
+section with the issuing domain's token; no requests are sent automatically.
+Choose Create new service user to reveal the username form. Cancel discards the
+draft only after confirmation; the review button sits in its own action row.
+
+JWT trust layout keeps the impersonation checkbox on a full-width row and the
+client claim name/values together in a two-column group (stacked on small screens).
+Impersonation rules have a compact explicit Load / refresh users action in their
+heading and compact per-row Remove rule buttons. Use a native service-user dropdown
+without a search input; show the selected ID below it and preserve unloaded saved IDs.

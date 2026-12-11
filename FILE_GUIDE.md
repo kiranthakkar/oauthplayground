@@ -234,3 +234,23 @@ The active OCI UI has one domain session selector and five explicit Playground t
 - `frontend/js/providers/jwt-trust.js`: focused OAuth/UPST/RPST settings and structured impersonation/claim-rule controls.
 - `backend/providers/adapters/_trust_capabilities.py`: trusted capability descriptors, validated JWT trust plans, precise client/rule removals and read-back matching.
 - `tests/test_trust_capabilities.py`: synthetic capability, shared-setting preservation and uncertain-write regressions.
+
+- `frontend/js/providers/service-users.js`: separate page-memory service-user list,
+  creation review/outcome and impersonation policy dropdowns.
+- `backend/providers/adapters/_service_users.py`: OCI-only filtered user reads,
+  minimal reviewed creation, uniqueness preflight and response verification.
+- `tests/test_service_users.py`: isolated service-user management regression tests.
+
+- `frontend/js/upst.js`: Target-bound JWT-to-UPST requests, explicit Source/Playground
+  handoffs and module-local WebCrypto keys with explicit private-key download.
+- `backend/oauth/upst.py`: OCI exchange parameters and RSA public-key validation;
+  never accepts a private workload key.
+- `tests/test_upst.py` and `tests/fixtures/upst-public.pem`: synthetic protocol,
+  tracing, validation and flow placement checks; fixture contains only a public key.
+
+- `frontend/js/components/oci-api-tester.js`: collapsed UPST GET tester, request
+  state, grouped API trace and stale-response suppression; holds no private key.
+- `backend/resources/oci.py`: validates and forwards browser-signed HTTPS GETs,
+  protecting signature/token values and reusing bounded API response handling.
+- `tests/test_oci_api.py`: synthetic signed-GET forwarding, envelope validation,
+  redaction, redirects, connection failures and response-size regression coverage.

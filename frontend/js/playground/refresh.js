@@ -5,6 +5,7 @@ import {tokenResultsByFlow, renderTokenResult} from '../components/tokens.js';
 import {requestToken} from './requests.js';
 
 export async function refreshAccessToken() {
+  if(state.flow==='upst')return;
   const result = state.workspace === 'configure' ? null : tokenResultsByFlow[state.flow];
   if (!result?.connection || result.refreshPending || result.refreshInvalid) return;
   const token = result.body.refresh_token;

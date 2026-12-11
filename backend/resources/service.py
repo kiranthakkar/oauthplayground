@@ -22,7 +22,12 @@ def test_api(payload, observation):
         raise ValueError("A valid access token is required.")
     request = Request(url, headers={"Accept": "application/json, text/plain, */*",
                                    "Authorization": "Bearer " + token}, method="GET")
-    observation.start(request, "bearer")
+    return send_api_request(request, observation, "bearer")
+
+
+def send_api_request(request, observation, authentication):
+    """Bounded response handling shared by the bearer and signed GET relays."""
+    observation.start(request, authentication)
     try:
         try:
             response = transport.urlopen(request, timeout=30)

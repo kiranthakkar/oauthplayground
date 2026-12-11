@@ -396,3 +396,25 @@ SCIM row bindings, shared subject-type conflicts and narrow array removals.
 Administrative tokens never enter plans, histories, profiles or protocol traces.
 The existing ID-JAG policy verification remains in place; its reported live
 removal issue is not presumed fixed by the UI work. See TRUST_CONFIGURATION.md.
+
+### Implemented JWT → UPST exchange
+
+The Token exchange area additionally supports OCI JWT → UPST as flow upst. It
+reuses Source/Target drafts: Source prepares explicit Playground JWT acquisition,
+Target supplies token exchange endpoint/client authentication. Browser key state
+is module-local to upst.js and never enters the connection model or generic request
+context. Only a validated public SPKI key is dispatched by backend/oauth/upst.py.
+A distinct UPST result reads the provider token field; Bearer API testing, refresh
+and administrative handoffs remain unavailable. Private-key export is an explicit
+local download, and source authorization reloads deliberately do not preserve keys.
+
+### UPST-signed OCI GET testing
+
+components/oci-api-tester.js owns the separate collapsed UPST tester and its
+page-memory request/result state. upst.js signs using its module-local CryptoKey,
+bound to the exact issued result. No key crosses into a request payload or result.
+resources/oci.py accepts only browser-signed GET fields and forwards using the
+shared bounded API-response transport. OAuth Bearer testing remains independent.
+Both hops join the UPST trace; token/signature echoes and Authorization are masked.
+Request-signature references: [Oracle signing requirements](https://docs.oracle.com/en-us/iaas/Content/API/Concepts/signingrequests.htm)
+and [SDK security-token key identifier](https://github.com/oracle/oci-python-sdk/blob/master/src/oci/auth/signers/security_token_signer.py).

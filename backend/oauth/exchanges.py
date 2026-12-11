@@ -2,6 +2,9 @@
 
 
 def exchange_parameters(path, payload):
+    if path == "/api/jwt-to-upst":
+        from backend.oauth.upst import parameters
+        return parameters(payload)
     if path == "/api/id-token-to-id-jag":
         id_token = payload.get("idToken", "")
         if not isinstance(id_token, str) or not id_token:

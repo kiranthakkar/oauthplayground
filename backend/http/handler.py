@@ -12,6 +12,7 @@ from backend.oauth.discovery import discover_provider
 from backend.oauth.grants import build_token_request
 from backend.oauth.device import build_device_authorization_request
 from backend.resources.service import test_api
+from backend.resources.oci import test_oci_api
 from backend.settings import FRONTEND
 from backend.http.provider_routes import handle as handle_provider
 from backend.shared.errors import SecretStoreNotInitialized
@@ -92,7 +93,7 @@ class PlaygroundHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path.startswith("/api/providers/"):
             return handle_provider(self)
-        if self.path == "/api/test-api":
+        if self.path in ("/api/test-api", "/api/test-oci-api"):
             return self.test_api()
         if self.path == "/api/discovery":
             try:
@@ -114,6 +115,7 @@ class PlaygroundHandler(BaseHTTPRequestHandler):
             "/api/device-authorization",
             "/api/id-token-to-id-jag",
             "/api/id-jag-to-access-token",
+            "/api/jwt-to-upst",
         }:
             return self.send_json(404, {"error": "Not found"})
         trace = TokenTrace(self.headers.get("X-Playground-Execution")) if self.headers.get("X-Playground-Trace") == "1" else None
@@ -144,7 +146,8 @@ class PlaygroundHandler(BaseHTTPRequestHandler):
         observation = TokenTrace(self.headers.get("X-Playground-Execution"), target="API")
         trace = observation if self.headers.get("X-Playground-Trace") == "1" else None
         try:
-            result = test_api(self.read_body(), observation)
+            action=test_oci_api if self.path=="/api/test-oci-api" else test_api
+            result = action(self.read_body(), observation)
             return self.send_token_result(200, result, trace)
         except (ValueError, OSError) as error:
             if observation.provider["outcome"] == "not_sent":

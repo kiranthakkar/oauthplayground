@@ -1,5 +1,8 @@
 """Explicit public asset allowlist; all other paths must remain inaccessible."""
 PUBLIC_ASSETS = {
+    "/js/components/oci-api-tester.js": ("js/components/oci-api-tester.js", "text/javascript; charset=utf-8"),
+    "/js/upst.js": ("js/upst.js", "text/javascript; charset=utf-8"),
+    "/js/providers/service-users.js": ("js/providers/service-users.js", "text/javascript; charset=utf-8"),
     "/js/providers/trust-capabilities.js": ("js/providers/trust-capabilities.js", "text/javascript; charset=utf-8"),
     "/js/providers/jwt-trust.js": ("js/providers/jwt-trust.js", "text/javascript; charset=utf-8"),
     "/": ("index.html", "text/html; charset=utf-8"),

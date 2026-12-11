@@ -31,12 +31,13 @@ venv/bin/python server.py
 | `twoleg` | Client Credentials | Access token only |
 | `idjag` | ID token → ID-JAG token (RFC 8693) | ID-JAG token only; it is returned in `access_token` |
 | `jagaccess` | ID-JAG token → Access token (JWT bearer) | Access token only |
+| `upst` | JWT → UPST (OCI token exchange) | UPST from token field; no Bearer API test |
 
 ## Browser-state requirements
 
 - Main navigation has Playground, Token Exchanges and Provider Configuration. Provider Configuration supports OCI IAM ID-JAG trusts one domain at a time, with independent inbound/outbound editing and outbound allow-lists independent of catalog browsing. Other administration capabilities must not appear operational.
 - Bind flow navigation only through `[data-flow]`, and workspace navigation through `[data-workspace]`. Never bind all `nav button` elements as flows.
-- Keep the five live flow keys. Authorization Code defaults to OIDC with S256 PKCE; protocol and PKCE are independent from client authentication. Accept legacy `oidc`/`threeleg` pending callbacks by restoring them into `authcode`. Workspace changes preserve each area's last selected flow, DOM inputs, shared connection and flow-specific results.
+- Keep the six live flow keys, including upst. Authorization Code defaults to OIDC with S256 PKCE; protocol and PKCE are independent from client authentication. Accept legacy `oidc`/`threeleg` pending callbacks by restoring them into `authcode`. Workspace changes preserve each area's last selected flow, DOM inputs, shared connection and flow-specific results.
 - Device Authorization uses an optional shared deviceAuthorizationEndpoint from discovery or manual entry, saved only in the encrypted connection blob. Allow this optional endpoint to be edited in discovery mode without invalidating the loaded metadata snapshot for the authorization/token endpoints; manual changes to those core endpoints must still invalidate discovery. It needs no authorization endpoint, redirect URI or PKCE. Endpoint changes from discovery require review; an edited device endpoint must never receive a saved secret without explicit reentry.
 - Device sessions snapshot the initiating connection and scopes in page memory. Keep request-code and poll exchanges in one trace group. Wait the supplied interval (default 5 seconds), add 5 seconds permanently on slow_down, and back off on connection failures. Stop on denial, expiry, other OAuth errors or user cancellation. Prevent overlap and ignore late responses from stopped/replaced sessions.
 - Additional device authorization parameters are optional per-flow experiment inputs, empty by default. Parse key=value lines into structured deviceParameters; validate again in Python. Apply only to the initial device endpoint POST, never polling/refresh or saved profiles. Block scope/client authentication/grant/code overrides, reject duplicate/malformed lines, and capture extras in the existing sanitized trace.
@@ -215,3 +216,75 @@ its origin/capability draft. Late rereads must not reopen a different view.
 Carry only saved Source/Target profile IDs through pending authorization state.
 Restore those selections after state-valid callbacks using the normal saved
 profile load; never persist extra exchange credentials or override newer edits.
+
+UPST does not expose accountId or clockSkewSeconds; preserve existing saved
+values when editing. Other runtime trust forms place them under collapsed Optional
+advanced settings, preserving values and per-draft expansion across rerenders.
+UPST hides the unrelated ID-JAG-enabled display without modifying the saved flag.
+Display runtime subjectType as a fixed value instead of a disabled dropdown;
+keep inbound ID-JAG's subjectType control hidden and existing request semantics.
+
+## Separate OCI service-user management
+
+Explicitly authorized service-user creation is separate from trust application.
+The Service users section lists only serviceUser=true users and prepares a minimal
+username-only POST to /admin/v1/Users. Require review and acknowledgement, retain
+the authoritative expiring plan, bind domain/operation, recheck username uniqueness
+before dispatch, and never retry uncertain writes. No memberships, credentials,
+permissions, ordinary-user conversion or inline creation in trust forms.
+User-impersonation rows in OAuth/UPST select from an explicitly loaded
+service-user list for the active domain. Preserve saved IDs outside the loaded
+list. RPST keeps resource impersonation. Lists, drafts, tokens and outcomes remain
+page-memory-only; navigating or selecting a user sends no request.
+
+Service-user creation opens only after Create new service user. Keep its username
+in a fields grid and actions in a separate row. Cancel confirms discarding a
+populated draft and invalidates late preparation. Playground Use token includes
+Service users: bind to the issuing domain, confirm token replacement, preserve
+trust and creation drafts, and never read or write automatically.
+
+JWT trust layout keeps the impersonation checkbox on a full-width row and the
+client claim name/values together in a two-column group (stacked on small screens).
+Impersonation rules have a compact explicit Load / refresh users action in their
+heading and compact per-row Remove rule buttons. Use a native service-user dropdown
+without a search input; show the selected ID below it and preserve unloaded saved IDs.
+
+## JWT to UPST runtime exchange
+
+The main tab name is Token exchange. upst uses Target for exchange credentials;
+Source only prepares Playground authorization-code/OIDC or client-credentials
+acquisition. Explicit JWT handoff confirms Source replacement and preserves Target,
+JWT/key drafts and other flows; pasted JWT requires no Source configuration.
+OCI parameters are fixed: token-exchange grant, requested_token_type=urn:oci:token-type:oci-upst,
+subject_token_type=jwt, subject_token and public_key. Backend validates RSA SPKI
+public keys and rejects private-key input; no private key may enter request config,
+profiles, pending authorization state, traces, results or storage. Browser WebCrypto
+generates RSA 2048 keys; only explicit Download private key exports PKCS8 locally.
+Pasted public keys require the user to retain their matching private key externally.
+Reload loses keys; prepare keys after returning from source sign-in. Replacing or
+clearing a key clears its UPST result, and Clear tokens forgets the generated key.
+Keep UPST results flow-scoped using the provider's token field, encoded by default
+with decode/copy/clear controls and no extra reveal checkbox. No refresh, Bearer Test an API or
+admin-token handoff for UPST. Capture both hops with existing grouped trace
+correlation/redaction. Suppress overlap and stale completions after clearing.
+
+JWT-to-UPST public_key wire format is canonical base64 SPKI without PEM headers,
+footers or whitespace, matching OCI TokenExchangeSigner. Accept PEM/base64 inputs
+and validate before encoding. Keep browser display/generation/private-key handling
+unchanged, and keep using direct HTTP APIs rather than the SDK signer. The actual
+upstream trace must show this normalized wire value.
+
+## UPST-signed OCI API tester
+
+The separate collapsed OCI API tester is GET-only and requires the matching
+browser-generated private key bound to the issuing UPST result. Never import or
+send private keys to the relay. Pasted-public-key UPST results show a disabled test
+with an explanation. WebCrypto RSA-SHA256 signs date, (request-target), host, using
+keyId ST$<UPST>. Preserve encoded path and query order in the actual dispatched URL.
+/api/test-oci-api accepts only url/date/authorization, validates HTTPS and a fresh
+OCI signature envelope, constructs its own Host/Accept headers and never reads
+profiles, follows redirects, or accepts arbitrary methods/headers. Reuse bounded
+API response handling and sanitize token/signature echoes. Append to the issuing
+UPST grouped trace as operation api; Authorization stays permanently masked.
+Keep state in page memory. Clear/new UPST/key invalidates old API results and late
+responses. Show encoded UPST by default; trace reveal/redaction remains independent.

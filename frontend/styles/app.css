@@ -286,3 +286,16 @@ input[type="checkbox"] { display: inline-block; width: 16px; height: 16px; margi
 .trust-delete-warning {border:1px solid #b66a76;border-radius:8px;padding:14px;margin:12px 0;}
 #idJagTrustEditor label {min-width:0;}
 #idJagTrustEditor input:disabled,#idJagTrustEditor select:disabled,#idJagTrustEditor textarea:disabled {opacity:.85;}
+
+/* Keep paired JWT fields and policy actions independent of the outer form grid. */
+#jwtTrustFields > .jwt-client-claims { margin-top:0;align-items:start; }
+.trust-rule-heading {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}
+#idJagTrustEditor .trust-rule-heading h4 {margin:0;}
+#idJagTrustEditor .jwt-rule-row {grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:start;}
+.compact-action {width:fit-content;align-self:start;justify-self:start;white-space:nowrap;padding:7px 10px;}
+.trust-rule-remove {margin-top:20px;}
+.service-user-id {display:block;margin-top:6px;overflow-wrap:anywhere;font-weight:400;}
+@media(max-width:700px){
+  #idJagTrustEditor .jwt-rule-row {grid-template-columns:minmax(0,1fr);}
+  .trust-rule-remove {margin-top:0;}
+}
