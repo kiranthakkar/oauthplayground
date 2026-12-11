@@ -48,7 +48,8 @@ export function renderJwtFields(draft,viewing,changed){
   else if(v.allowImpersonation||v.impersonationServiceUsers.length){
     rows('impersonationServiceUsers',['rule','value'],20,'impersonationServiceUsers');
   }
-  if(draft.capability==='jwt-upst')return;
+  // Preserve saved optional schema settings without exposing them on the combined User form.
+  if(!resource)return;
   const advanced=node('details');advanced.id='jwtTrustAdvanced';advanced.className='full provider-section';
   advanced.open=Boolean(draft.jwtAdvancedOpen);
   advanced.ontoggle=()=>{draft.jwtAdvancedOpen=advanced.open;};

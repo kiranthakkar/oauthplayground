@@ -33,12 +33,13 @@ venv/bin/python server.py
 | `jagaccess` | ID-JAG token → Access token (JWT bearer) | Access token only |
 | `upst` | JWT → UPST (OCI token exchange) | UPST from token field; no Bearer API test |
 | `rpst` | JWT → RPST (OCI token exchange) | RPST from token field; separate signed OCI API test state |
+| `jwtoauth` | JWT → OAuth access token | Bearer access token; normal GET API tester |
 
 ## Browser-state requirements
 
 - Main navigation has Playground, Token Exchanges and Provider Configuration. Provider Configuration supports OCI IAM ID-JAG trusts one domain at a time, with independent inbound/outbound editing and outbound allow-lists independent of catalog browsing. Other administration capabilities must not appear operational.
 - Bind flow navigation only through `[data-flow]`, and workspace navigation through `[data-workspace]`. Never bind all `nav button` elements as flows.
-- Keep the seven live flow keys, including upst and rpst. Authorization Code defaults to OIDC with S256 PKCE; protocol and PKCE are independent from client authentication. Accept legacy `oidc`/`threeleg` pending callbacks by restoring them into `authcode`. Workspace changes preserve each area's last selected flow, DOM inputs, shared connection and flow-specific results.
+- Keep the eight live flow keys, including upst, rpst and jwtoauth. Authorization Code defaults to OIDC with S256 PKCE; protocol and PKCE are independent from client authentication. Accept legacy `oidc`/`threeleg` pending callbacks by restoring them into `authcode`. Workspace changes preserve each area's last selected flow, DOM inputs, shared connection and flow-specific results.
 - Device Authorization uses an optional shared deviceAuthorizationEndpoint from discovery or manual entry, saved only in the encrypted connection blob. Allow this optional endpoint to be edited in discovery mode without invalidating the loaded metadata snapshot for the authorization/token endpoints; manual changes to those core endpoints must still invalidate discovery. It needs no authorization endpoint, redirect URI or PKCE. Endpoint changes from discovery require review; an edited device endpoint must never receive a saved secret without explicit reentry.
 - Device sessions snapshot the initiating connection and scopes in page memory. Keep request-code and poll exchanges in one trace group. Wait the supplied interval (default 5 seconds), add 5 seconds permanently on slow_down, and back off on connection failures. Stop on denial, expiry, other OAuth errors or user cancellation. Prevent overlap and ignore late responses from stopped/replaced sessions.
 - Additional device authorization parameters are optional per-flow experiment inputs, empty by default. Parse key=value lines into structured deviceParameters; validate again in Python. Apply only to the initial device endpoint POST, never polling/refresh or saved profiles. Block scope/client authentication/grant/code overrides, reject duplicate/malformed lines, and capture extras in the existing sanitized trace.
@@ -330,3 +331,28 @@ POST bodies, including duplicates, while keeping claimValidations. RPST edits
 must not modify or remove previously saved client-claim restrictions merely because
 they are absent from the form. OAuth/UPST retain their paired client-claim controls
 and existing validation/request behavior.
+
+## JWT to OAuth access-token runtime exchange
+
+The eighth live flow is jwtoauth under Token exchange. Target alone authenticates
+/api/jwt-to-oauth; optional Source prepares explicit Playground JWT acquisition.
+Keep scope and subject_token_type flow-specific and page-memory-only. Default
+subject_token_type to jwt for OCI, with the standard JWT URN as an explicit option.
+Fix the token-exchange grant and requested access-token type in Python. No workload
+keys, res_type or RPST lifetime parameters belong in this request. Reuse normal
+access-token copy/decode/clear, grouped traces and Bearer GET testing. Clear tokens
+suppresses late results; duplicate dispatch is blocked. Keep existing trust views
+separate pending live verification of a shared UPST trust with this runtime flow.
+
+## Combined OAuth / UPST trust configuration
+
+After successful live JWT-to-OAuth testing against the existing UPST trust, the
+Trust configuration UI exposes one JWT → OAuth / UPST capability (jwt-oauth).
+The legacy jwt-upst management identifier remains an internal compatibility alias,
+not a separate sidebar entry, handoff destination, classification badge or draft.
+Use one per-domain User trust draft, shared verification, clients, claim restrictions,
+user mapping and explicit service-user impersonation. Hide accountId/clockSkewSeconds
+and the unrelated ID-JAG flag on this combined User form; preserve saved values.
+RPST remains separate with its own Resource settings and optional advanced controls.
+Token exchange retains separate jwtoauth and upst screens, requests, results and
+API testers. Trust edits remain reviewed; merging the UI sends no management writes.

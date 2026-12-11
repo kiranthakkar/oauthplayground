@@ -225,7 +225,7 @@ The current OCI capability selects the direction-aware editor; older Source-form
 | --- | --- |
 | frontend/js/providers/domain-workspace.js | Page-memory provider/origin sessions, draft/token/list restoration, explicit reads and review/apply, cancellation and late-response guards. Uses the existing single-domain API envelope internally. |
 
-The active OCI UI has one domain session selector and five explicit Playground token destinations. Cached-domain switching keeps the current capability and restores its own draft; legacy paired UI paths are hidden. Cancel restores loaded values or closes Create and cannot roll back Apply.
+The active OCI UI has one domain session selector and four explicit Playground trust token destinations. Cached-domain switching keeps the current capability and restores its own draft; legacy paired UI paths are hidden. Cancel restores loaded values or closes Create and cannot roll back Apply.
 
 ## Trust capability workspace
 
@@ -264,3 +264,7 @@ The active OCI UI has one domain session selector and five explicit Playground t
   checks; fixed RPST requested token type. UPST parameters stay independent.
 - `tests/test_rpst.py`: synthetic RPST request construction, validation, tracing,
   conditional omission, UPST isolation and public/private asset checks.
+
+- `frontend/js/jwt-oauth.js`: Target-bound JWT-to-OAuth exchange, Source/Playground handoffs, local decode and stale-response guards; reuses Bearer API testing.
+- `backend/oauth/jwt_oauth.py`: fixed access-token exchange parameters, JWT/type/scope validation; no workload keys or trust mutations.
+- `tests/test_jwt_oauth.py`: synthetic exchange, authentication, validation, trace and asset-boundary checks.

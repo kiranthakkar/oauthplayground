@@ -11,6 +11,7 @@ export const flowWorkspaces = {
   jagaccess: 'exchanges',
   upst: 'exchanges',
   rpst: 'exchanges',
+  jwtoauth: 'exchanges',
 };
 
 const workspaceLabels = {

@@ -6,6 +6,7 @@ import {renderTokenResult} from '../components/tokens.js';
 import {authorizationOptions} from './authorization-options.js';
 
 export const steps = {
+  jwtoauth: [['Prepare', 'Obtain or paste a source JWT and select target scopes.'], ['Exchange', 'Request an OAuth access token using Target client authentication.'], ['Inspect', 'Review the access token and test an HTTPS API with Bearer authentication.']],
   rpst: [['Prepare', 'Provide a source JWT, resource subtype and workload public key.'], ['Exchange', 'Request an RPST at the target OCI domain.'], ['Inspect', 'Review the RPST and test a signed OCI GET.']],
   upst: [['Prepare', 'Obtain or paste a source JWT and prepare a workload public key.'], ['Exchange', 'Send to the target OCI domain using its client authentication.'], ['Inspect', 'Review the UPST. Its matching private key signs OCI requests.']],
   authcode: [['Prepare', 'Choose OAuth or OIDC and PKCE settings.'], ['Redirect', 'Sign in with the selected provider.'], ['Callback', 'Validate state and capture the code.'], ['Exchange', 'Relay the code to the token endpoint.']],
@@ -33,7 +34,7 @@ export function selectFlow(key) {
   state.flow = key;
   state.workspace = flowWorkspaces[key];
   state.flowByWorkspace[state.workspace] = key;
-  switchConnectionContext(key === 'idjag' ? 'source' : ['jagaccess','upst','rpst'].includes(key) ? 'target' : 'playground');
+  switchConnectionContext(key === 'idjag' ? 'source' : ['jagaccess','upst','rpst','jwtoauth'].includes(key) ? 'target' : 'playground');
   renderWorkspace();
   renderConnectionApplicability();
   $$('[data-flow]').forEach(button => {

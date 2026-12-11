@@ -14,13 +14,12 @@ from . import _directional_trust as directional
 CAPABILITIES = [
     {"id":"idjag-inbound","label":"ID-JAG inbound","group":"ID-JAG","description":"Redeem an ID-JAG for an OAuth access token.","direction":"inbound"},
     {"id":"idjag-outbound","label":"ID-JAG outbound","group":"ID-JAG","description":"Issue an ID-JAG from a source-domain ID token.","direction":"outbound"},
-    {"id":"jwt-oauth","label":"JWT → OAuth access token","group":"Token Exchange","description":"Configure JWT trust for OAuth access-token issuance. User trusts can also support UPST; OCI has no separate purpose flag."},
-    {"id":"jwt-upst","label":"JWT → UPST","group":"Token Exchange","description":"Configure a user-principal trust. The same attributes can also support JWT → OAuth access token."},
+    {"id":"jwt-oauth","label":"JWT → OAuth / UPST","group":"Token Exchange","description":"One User trust supports JWT exchange for OAuth access tokens and UPST. Configure shared issuer verification, allowed clients and user mapping here."},
     {"id":"jwt-rpst","label":"JWT → RPST","group":"Token Exchange","description":"Configure an OCI resource-principal trust for workload identity federation."},
 ]
 EXTRA_FIELDS = ["accountId","clientClaimName","clientClaimValues","clockSkewSeconds",
                 "impersonationServiceUsers","impersonatingResource","claimValidations","claimPropagations"]
-RUNTIME = {item["id"] for item in CAPABILITIES if item["id"].startswith("jwt-")}
+RUNTIME = {item["id"] for item in CAPABILITIES if item["id"].startswith("jwt-")} | {"jwt-upst"}  # Legacy API alias; not a separate UI capability.
 
 def classify(trust):
     if trust.get("type") != "JWT": return []
@@ -34,7 +33,7 @@ def classify(trust):
             result.append("idjag-outbound")
     if trust.get("subjectType")=="Resource": result.append("jwt-rpst")
     elif trust.get("subjectType")=="User" and (trust.get("subjectMappingAttribute") or trust.get("impersonationServiceUsers")):
-        result.extend(["jwt-oauth","jwt-upst"])
+        result.append("jwt-oauth")
     return result
 
 def list_value(value,label,*,clients=False,optional=True):

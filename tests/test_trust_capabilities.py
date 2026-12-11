@@ -37,11 +37,14 @@ class CapabilityTests(unittest.TestCase):
         return saved
     def test_all_capabilities_described_without_exposing_provider_credentials(self):
         descriptor=self.service.descriptors()[0]
-        self.assertEqual(len(descriptor['operations'][0]['capabilities']),5)
+        self.assertEqual(len(descriptor['operations'][0]['capabilities']),4)
+        user_caps=[item for item in descriptor['operations'][0]['capabilities'] if item['id'] in ('jwt-oauth','jwt-upst')]
+        self.assertEqual([item['id'] for item in user_caps], ['jwt-oauth'])
+        self.assertEqual(user_caps[0]['label'], 'JWT → OAuth / UPST')
         self.assertNotIn('synthetic-',json.dumps(descriptor))
     def test_oauth_and_upst_are_compatible_not_exclusive_labels(self):
         trust={'type':'JWT','subjectType':'User','subjectMappingAttribute':'userName','idJagEnabled':True,'idJagClients':[{'idJagOauthClientIds':['client'],'inboundIdJagCrossDomainClientId':['source'],'outboundIdJagPermittedScopes':['read'],'outboundIdJagPermittedResources':['api']}]}
-        self.assertEqual(set(capabilities.classify(trust)),{'jwt-oauth','jwt-upst','idjag-inbound','idjag-outbound'})
+        self.assertEqual(set(capabilities.classify(trust)),{'jwt-oauth','idjag-inbound','idjag-outbound'})
         self.assertEqual(capabilities.classify({'type':'SAML','subjectType':'User','idJagEnabled':True}),[])
         self.assertEqual(capabilities.classify({'type':'JWT','idJagEnabled':True}),[])
     def test_create_oauth_and_upst_are_read_only_until_reviewed_apply(self):

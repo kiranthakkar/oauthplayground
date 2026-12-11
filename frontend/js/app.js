@@ -1,3 +1,4 @@
+import {bindJwtOauth,clearJwtOauthPending} from './jwt-oauth.js';
 import {bindRpst,forgetRpstKeys} from './rpst.js';
 import {bindUpst,forgetUpstKeys} from './upst.js';
 import {bindProviderConfiguration, loadProviderTools} from './provider-configuration.js';
@@ -21,11 +22,12 @@ export function bindControls() {
   bindExchanges();
   bindUpst();
   bindRpst();
+  bindJwtOauth();
   bindProviderConfiguration();
   bindIdJagHandoff(useIdJagInNextExchange);
   bindIdTokenHandoff(usePlaygroundIdToken);
   bindRefreshAction(refreshAccessToken);
-  bindTokenLifecycle(flow => { if (flow === 'device') clearDeviceAuthorization();if(flow==='upst')forgetUpstKeys();if(flow==='rpst')forgetRpstKeys(); });
+  bindTokenLifecycle(flow => { if (flow === 'device') clearDeviceAuthorization();if(flow==='upst')forgetUpstKeys();if(flow==='rpst')forgetRpstKeys();if(flow==='jwtoauth')clearJwtOauthPending(); });
   bindDeviceAuthorization();
   bindApiTester(flow => tokenResultsByFlow[flow]);
   bindAuthorizationOptions(() => { renderFlowGuide(); renderTokenResult(); });

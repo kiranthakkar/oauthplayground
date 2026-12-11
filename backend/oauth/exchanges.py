@@ -2,6 +2,9 @@
 
 
 def exchange_parameters(path, payload):
+    if path == "/api/jwt-to-oauth":
+        from backend.oauth.jwt_oauth import parameters
+        return parameters(payload)
     if path == "/api/jwt-to-rpst":
         from backend.oauth.rpst import parameters
         return parameters(payload)

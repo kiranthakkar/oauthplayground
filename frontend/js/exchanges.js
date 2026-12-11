@@ -1,3 +1,4 @@
+import {renderJwtOauthDestination} from './jwt-oauth.js';
 import {renderRpstDestination} from './rpst.js';
 import {renderUpstDestination} from './upst.js';
 // Runtime exchange orchestration; independent of provider administration adapters.
@@ -41,7 +42,7 @@ export function usePlaygroundIdToken() {
 }
 let suggestedAudience = '';
 export function renderExchangeConnections() {
-  renderUpstDestination();renderRpstDestination();
+  renderUpstDestination();renderRpstDestination();renderJwtOauthDestination();
   const target = contextConnection('target'), input = $('#exchangeAudience');
   if (suggestedAudience !== null && (!input.value || input.value === suggestedAudience)) {
     input.value = target.issuer || '';

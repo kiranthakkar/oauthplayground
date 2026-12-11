@@ -117,6 +117,7 @@ class PlaygroundHandler(BaseHTTPRequestHandler):
             "/api/id-jag-to-access-token",
             "/api/jwt-to-upst",
             "/api/jwt-to-rpst",
+            "/api/jwt-to-oauth",
         }:
             return self.send_json(404, {"error": "Not found"})
         trace = TokenTrace(self.headers.get("X-Playground-Execution")) if self.headers.get("X-Playground-Trace") == "1" else None

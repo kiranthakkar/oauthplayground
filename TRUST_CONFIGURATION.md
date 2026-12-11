@@ -1,8 +1,8 @@
 # Trust Configuration
 
 The approved UI has a provider selector in the left sidebar, then that provider's
-capabilities. OCI IAM Domains exposes ID-JAG inbound, ID-JAG outbound, JWT → OAuth
-access token, JWT → UPST and JWT → RPST. These are views of shared
+capabilities. OCI IAM Domains exposes ID-JAG inbound, ID-JAG outbound, JWT → OAuth /
+UPST and JWT → RPST. These are views of shared
 IdentityPropagationTrust records, not separate resources or an exclusive type.
 Only installed trusted adapters appear. No Okta adapter is implied.
 
@@ -13,7 +13,7 @@ Only installed trusted adapters appear. No Okta adapter is implied.
 - ID-JAG outbound: JWT, idJagEnabled=true and a row with client IDs, permitted
   scopes and permitted resources.
 - OAuth/UPST compatible: JWT, subjectType=User and user lookup or service-user
-  mapping settings. Both lists show these records: OCI has no separate
+  mapping settings. One combined JWT → OAuth / UPST view shows these records: OCI has no separate
   OAuth-versus-UPST purpose discriminator. This is configuration compatibility,
   not a guarantee of successful exchange or configured client permissions.
 - RPST: JWT and subjectType=Resource. Other required values are checked on prepare.
@@ -31,15 +31,14 @@ sources are preserved when unchanged. ID-JAG POSTs omit allowImpersonation.
 | --- | --- | --- |
 | ID-JAG inbound | idJagEnabled; idJagClients entries with target idJagOauthClientIds and accepted source inboundIdJagCrossDomainClientId; key; subjectMappingAttribute | Description; subjectClaimName (normally sub); broader top-level oauthClients |
 | ID-JAG outbound | idJagEnabled; idJagClients entries with issuing client IDs, outboundIdJagPermittedScopes and outboundIdJagPermittedResources; schema verification key | Description; top-level oauthClients; optional outboundIdJagAud where supported by the domain schema |
-| JWT → OAuth access token | oauthClients; key; User subject type; user mapping when not impersonating; service-user rules when impersonating | subjectClaimName (defaults to sub at the provider); clientClaimName + clientClaimValues; accountId; clockSkewSeconds |
-| JWT → UPST | Same user-trust configuration as OAuth, including conditional impersonation rules | subjectClaimName; clientClaimName + clientClaimValues |
+| JWT → OAuth / UPST | oauthClients; key; User subject type; user mapping when not impersonating; service-user rules when impersonating | subjectClaimName (defaults to sub at the provider); clientClaimName + clientClaimValues |
 | JWT → RPST | Resource subject type; explicit allowImpersonation=true and impersonatingResource for the documented impersonation workflow; key | oauthClients (may be omitted for IPST authentication); at most 5 claimValidations and 3 ext_ claimPropagations; accountId; clock skew |
 
 Runtime subjectType is displayed as a fixed value, not a disabled dropdown.
-The UPST form hides the unrelated ID-JAG-enabled indicator without changing its
-saved value. UPST does not expose accountId or clockSkewSeconds, and new UPST
-requests omit them. Existing saved values are retained when editing. Other runtime
-forms keep these fields under collapsed Optional advanced settings.
+The combined OAuth / UPST form hides the unrelated ID-JAG-enabled indicator without
+changing its saved value. It does not expose accountId or clockSkewSeconds; existing
+saved values are retained when editing. RPST keeps these fields under collapsed
+Optional advanced settings. OAuth and UPST runtime exchange screens stay separate.
 
 The local clock-skew editor bounds explicit values to 0–300 seconds. This is a
 local input limit, not a published Oracle schema maximum. Domain-specific API

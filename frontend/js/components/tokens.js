@@ -46,6 +46,7 @@ const tokenResponseLayout = {
   jagaccess: {showIdToken: false, tokenLabel: 'Access token'},
   upst: {showIdToken:false,tokenLabel:'UPST'},
   rpst: {showIdToken:false,tokenLabel:'RPST'},
+  jwtoauth: {showIdToken:false,tokenLabel:'Access token'},
 };
 export function tokenResultPanel() {
   let panel = document.querySelector('#tokenResult');
@@ -61,7 +62,7 @@ export function tokenResultPanel() {
         <div class="section-heading"><h3>ID token</h3><button type="button" class="secondary" id="copyIdToken">Copy encoded token</button></div>
         <label class="check-label"><input type="checkbox" id="decodeIdToken"> Show decoded token</label>
         <pre class="token-value" id="idTokenValue"></pre>
-        <details class="token-use" id="idTokenHandoff" name="token-use" hidden><summary aria-label="Use ID token">Use token <span aria-hidden="true">▾</span></summary><div class="token-use-options"><section class="token-use-group" role="group" aria-labelledby="idTokenExchangeHeading"><h4 id="idTokenExchangeHeading">Token exchange</h4><button type="button" id="useForIdJag">ID token → ID-JAG exchange</button><button type="button" id="useIdTokenForUpst" hidden>JWT → UPST</button><button type="button" id="useIdTokenForRpst" hidden>JWT → RPST</button></section><p class="hint">Fills the destination form. Review before sending.</p></div></details>
+        <details class="token-use" id="idTokenHandoff" name="token-use" hidden><summary aria-label="Use ID token">Use token <span aria-hidden="true">▾</span></summary><div class="token-use-options"><section class="token-use-group" role="group" aria-labelledby="idTokenExchangeHeading"><h4 id="idTokenExchangeHeading">Token exchange</h4><button type="button" id="useForIdJag">ID token → ID-JAG exchange</button><button type="button" id="useIdTokenForJwtOauth" hidden>JWT → OAuth access token</button><button type="button" id="useIdTokenForUpst" hidden>JWT → UPST</button><button type="button" id="useIdTokenForRpst" hidden>JWT → RPST</button></section><p class="hint">Fills the destination form. Review before sending.</p></div></details>
       </section>
       <section class="token-card">
         <div class="section-heading"><h3 id="accessTokenLabel">Access token</h3><button type="button" class="secondary" id="copyAccessToken">Copy encoded token</button></div>
@@ -70,7 +71,7 @@ export function tokenResultPanel() {
         <details class="token-use" id="accessTokenHandoff" name="token-use" hidden><summary id="accessTokenUseSummary" aria-label="Use access token">Use token <span aria-hidden="true">▾</span></summary><div class="token-use-options">
           <section id="tokenExchangeHandoff" class="token-use-group" role="group" aria-labelledby="accessTokenExchangeHeading" hidden>
             <h4 id="accessTokenExchangeHeading">Token exchange</h4>
-            <div id="upstJwtHandoff" hidden><button type="button" id="useAccessTokenForUpst">JWT → UPST</button><button type="button" id="useAccessTokenForRpst">JWT → RPST</button></div>
+            <div id="upstJwtHandoff" hidden><button type="button" id="useAccessTokenForJwtOauth">JWT → OAuth access token</button><button type="button" id="useAccessTokenForUpst">JWT → UPST</button><button type="button" id="useAccessTokenForRpst">JWT → RPST</button></div>
             <div id="idJagHandoff" hidden><button type="button" id="useInNextExchange">ID-JAG → Access token exchange</button></div>
           </section>
           <section id="trustSetupHandoff" class="token-use-group" role="group" aria-labelledby="trustSetupHeading" hidden><h4 id="trustSetupHeading">Trust configuration<span class="token-use-provider">OCI IAM Domains</span></h4>${OCI_CAPABILITIES.map((capability,index)=>`<button type="button" id="${index===0?'useForTrustSetup':'useForTrust_'+capability.id}">${capability.label}</button>`).join('')}</section>
@@ -104,7 +105,7 @@ export function tokenResultPanel() {
   OCI_CAPABILITIES.forEach((capability,index)=>{
     panel.querySelector(index===0?'#useForTrustSetup':'#useForTrust_'+capability.id).onclick=useToken(()=>onTrustSetupHandoff(capability.id));
   });
-  for(const [flow,name] of [['upst','Upst'],['rpst','Rpst']]){
+  for(const [flow,name] of [['jwtoauth','JwtOauth'],['upst','Upst'],['rpst','Rpst']]){
     panel.querySelector('#useIdTokenFor'+name).onclick=useToken(()=>ociHandoffs.get(flow)?.('id_token'));
     panel.querySelector('#useAccessTokenFor'+name).onclick=useToken(()=>ociHandoffs.get(flow)?.('access_token'));
   }
@@ -171,6 +172,7 @@ export function renderTokenResult() {
   const adminHandoff=Boolean(clientCredentialsHandoffResult());
   panel.querySelector('#trustSetupHandoff').hidden = !adminHandoff;
   panel.querySelector('#serviceUsersHandoff').hidden = !adminHandoff;
+  panel.querySelector('#useIdTokenForJwtOauth').hidden=!ociHandoffResult('id_token');
   panel.querySelector('#useIdTokenForUpst').hidden=!ociHandoffResult('id_token');
   panel.querySelector('#useIdTokenForRpst').hidden=!ociHandoffResult('id_token');
   panel.querySelector('#upstJwtHandoff').hidden=!upstHandoffResult('access_token');

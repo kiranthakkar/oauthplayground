@@ -1,7 +1,7 @@
 import {configureServiceUsers,renderServiceUsers} from './service-users.js';
 // Single-domain administration. All sessions, drafts and credentials are page-memory only.
 import {$,setStatus} from '../dom.js';
-import {trustCapabilities,capabilitySummary,capabilityLabel} from './trust-capabilities.js';
+import {trustCapabilities,capabilitySummary,capabilityLabel,canonicalTrustCapability} from './trust-capabilities.js';
 import {selectFlow} from '../playground/flows.js';
 import {directionalState,configureDirectionalEditor,captureDirectionalEditor,renderDirectionalEditor,
   directionalAction,directionalReady,directionalHasUnsavedChanges,restoreDirectionalDraft,cancelDirectionalEdit} from './directional-trust.js';
@@ -57,7 +57,7 @@ export function activateTrustDomain(origin,token,destination){
   }
   domainState.active=key;
   if(config.focused){
-    const capability=destination||domainState.capability;
+    const capability=canonicalTrustCapability(destination||domainState.capability);
     const pendingRefresh=entry.refreshTrust;
     if(pendingRefresh){entry.views||={};entry.views[entry.capability]={...(entry.views[entry.capability]||emptyView()),refreshTrust:pendingRefresh};}
     const view=entry.views?.[capability]||emptyView();
@@ -361,6 +361,7 @@ function renderCapabilityNav(){
   $('#trustCapabilityDescription').textContent=domainState.section==='service-users'?'Create and browse service users independently of trust configuration.':selected?.description||'';
 }
 export function switchTrustCapability(capability){
+  capability=canonicalTrustCapability(capability);
   if(!config?.focused||!(config.capabilities||[]).some(item=>item.id===capability)||(capability===domainState.capability&&domainState.section==='trusts'))return;
   domainState.section='trusts';
   saveCurrent();const entry=current();domainState.capability=capability;invalidate();

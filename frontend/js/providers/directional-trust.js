@@ -148,7 +148,7 @@ function renderControls(){
     if(runtime)renderJwtFields(draft,viewing,changed);
   }
   $('#directionalIdJag').textContent=String(runtime?Boolean(draft.baseline?.idJagEnabled):viewing?Boolean(draft.baseline?.idJagEnabled):true);
-  $('#trustIdJagIndicator').hidden=runtime&&['jwt-upst','jwt-rpst'].includes(draft.capability);
+  $('#trustIdJagIndicator').hidden=runtime;
   $('#trustSubjectTypeValue').textContent=draft.values.subjectType||'Not configured';
   const requiredSubjectType=draft.capability==='jwt-rpst'?'Resource':'User';
   $('#trustSubjectTypeHint').textContent=runtime&&draft.values.subjectType!==requiredSubjectType?'This capability requires '+requiredSubjectType+'. The saved trust has a different subject type.':runtime?'Fixed for this capability.':'';
