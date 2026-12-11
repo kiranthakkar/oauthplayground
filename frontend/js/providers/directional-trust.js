@@ -144,10 +144,11 @@ function renderControls(){
   if(focused){
     $('#directionalHeading').textContent=(viewing?'View':wizard.actions[active]==='create'?'Create':wizard.actions[active]==='duplicate'?'Duplicate':'Edit')+' · '+capabilityLabel(draft.capability);
     $('#directionalNotice').textContent=wizard.actions[active]==='delete'?'Delete the whole trust, including every capability and other use. Review before applying.':viewing?'Read-only saved trust. Choose Edit or Duplicate to make changes.':'Only this capability’s fields and shared settings are edited. Other settings are preserved; shared changes can affect every use.';
+    if(runtime&&draft.capability==='jwt-rpst'&&!viewing&&wizard.actions[active]!=='delete')$('#directionalNotice').textContent='Configure resource impersonation and workload claims for this RPST trust. Review all changes before applying.';
     if(runtime)renderJwtFields(draft,viewing,changed);
   }
   $('#directionalIdJag').textContent=String(runtime?Boolean(draft.baseline?.idJagEnabled):viewing?Boolean(draft.baseline?.idJagEnabled):true);
-  $('#trustIdJagIndicator').hidden=runtime&&draft.capability==='jwt-upst';
+  $('#trustIdJagIndicator').hidden=runtime&&['jwt-upst','jwt-rpst'].includes(draft.capability);
   $('#trustSubjectTypeValue').textContent=draft.values.subjectType||'Not configured';
   const requiredSubjectType=draft.capability==='jwt-rpst'?'Resource':'User';
   $('#trustSubjectTypeHint').textContent=runtime&&draft.values.subjectType!==requiredSubjectType?'This capability requires '+requiredSubjectType+'. The saved trust has a different subject type.':runtime?'Fixed for this capability.':'';
@@ -163,7 +164,7 @@ function renderControls(){
     input.disabled=viewing||unrelated||methodInactive||(key==='subjectType')||(key==='oauthClients'&&draft.values.oauthMode!=='custom');
     input.setAttribute('aria-disabled',String(input.disabled));
   }
-  $('#trustKeyHint').textContent=runtime?'The trusted JWT issuer’s verification key is shared by every use of this trust.':draft.direction==='outbound'?
+  $('#trustKeyHint').textContent=runtime&&draft.capability==='jwt-rpst'?'Public key used to verify the source JWT. This is separate from the workload public key supplied in the token exchange.':runtime?'The trusted JWT issuer’s verification key is shared by every use of this trust.':draft.direction==='outbound'?
     'New JWT trusts require a public-key endpoint or public X.509 certificate for trust configuration. Outbound ID-JAG issuance does not read this key. Changes affect the shared trust and must be reviewed.':
     'Inbound uses the trusted source issuer’s public key to verify the ID-JAG signature. Choose an HTTPS public-key endpoint or public X.509 certificate.';
   $('#trustPolicyIntro').textContent=focused?(draft.direction==='inbound'?'Each policy pairs target client IDs with accepted source client IDs. Other policies are preserved.':'Each policy authorizes issuing client IDs, scopes and resources. outboundIdJagAud is optional and depends on the domain schema.'):'A policy may have inbound and outbound settings. Unrelated fields are preserved.';

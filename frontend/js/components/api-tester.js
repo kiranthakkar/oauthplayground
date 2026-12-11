@@ -9,7 +9,7 @@ let getTokenResult = () => null;
 export function bindApiTester(getResult) { getTokenResult = getResult; }
 function apiState(flow) { return apiTestsByFlow[flow] ||= {url:'',open:false,pending:false}; }
 function usableAccessToken(result) {
-  return Boolean(result && result.flow !== 'upst' && typeof result.body.access_token === 'string' && result.body.access_token
+  return Boolean(result && !['upst','rpst'].includes(result.flow) && typeof result.body.access_token === 'string' && result.body.access_token
     && (result.flow !== 'idjag' || result.refreshed)
     && !['urn:ietf:params:oauth:token-type:id-jag','urn:ietf:params:oauth:token-type:id_token'].includes(result.body.issued_token_type)
     && (!result.body.token_type || typeof result.body.token_type === 'string' && result.body.token_type.toLowerCase() === 'bearer'));

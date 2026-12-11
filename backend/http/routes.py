@@ -1,5 +1,7 @@
 """Explicit public asset allowlist; all other paths must remain inaccessible."""
 PUBLIC_ASSETS = {
+    "/js/oci-exchange.js": ("js/oci-exchange.js", "text/javascript; charset=utf-8"),
+    "/js/rpst.js": ("js/rpst.js", "text/javascript; charset=utf-8"),
     "/js/components/oci-api-tester.js": ("js/components/oci-api-tester.js", "text/javascript; charset=utf-8"),
     "/js/upst.js": ("js/upst.js", "text/javascript; charset=utf-8"),
     "/js/providers/service-users.js": ("js/providers/service-users.js", "text/javascript; charset=utf-8"),

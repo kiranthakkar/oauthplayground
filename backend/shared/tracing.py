@@ -5,6 +5,18 @@ from urllib.parse import parse_qsl, quote, quote_plus, urlencode, urlsplit, urlu
 from uuid import uuid4
 
 SENSITIVE = re.compile(r"secret|token|authorization|verifier|code|nonce|assertion|password|private.?key", re.I)
+PUBLIC_TOKEN_TYPES = frozenset({
+    "jwt", "urn:oci:token-type:oci-upst", "urn:oci:token-type:oci-rpst",
+    "urn:ietf:params:oauth:token-type:id-jag",
+    *["urn:ietf:params:oauth:token-type:" + name for name in
+      ("access_token", "id_token", "jwt", "refresh_token", "saml1", "saml2")],
+})
+
+
+def public_token_type(key, value):
+    return key.lower() in {"requested_token_type", "subject_token_type"} and isinstance(value, str) and value in PUBLIC_TOKEN_TYPES
+
+
 RESPONSE_HEADERS = ("Content-Type", "Cache-Control", "Pragma", "WWW-Authenticate", "Retry-After", "X-Request-ID", "opc-request-id", "Location", "ETag", "Last-Modified", "Allow", "Content-Length")
 
 
@@ -29,7 +41,7 @@ class TokenTrace:
     def clean_url(self, value):
         try:
             parts = urlsplit(value)
-            query = [(key, "[redacted]" if SENSITIVE.search(key) else self._text(item))
+            query = [(key, "[redacted]" if SENSITIVE.search(key) and not public_token_type(key,item) else self._text(item))
                      for key, item in parse_qsl(parts.query, keep_blank_values=True)]
             netloc = "[redacted]@" + parts.netloc.rsplit("@", 1)[-1] if parts.username or parts.password else parts.netloc
             return self._text(urlunsplit((parts.scheme, netloc, parts.path, urlencode(query), "")))
@@ -39,7 +51,7 @@ class TokenTrace:
     def clean(self, value, key="", depth=0):
         if depth > 10:
             return "[truncated]"
-        if SENSITIVE.search(key) and not key.lower().endswith("endpoint"):
+        if SENSITIVE.search(key) and not key.lower().endswith("endpoint") and not public_token_type(key,value):
             return "[redacted]" if value is not None else None
         if isinstance(value, dict):
             result = {self._text(str(k)): self.clean(v, str(k), depth + 1) for k, v in list(value.items())[:100]}
@@ -54,11 +66,11 @@ class TokenTrace:
 
     def start(self, request, authentication):
         for key, value in parse_qsl(urlsplit(request.full_url).query, keep_blank_values=True):
-            if SENSITIVE.search(key):
+            if SENSITIVE.search(key) and not public_token_type(key,value):
                 self.protect(value)
         parameters = {}
         for key, value in parse_qsl((request.data or b"").decode(), keep_blank_values=True):
-            if SENSITIVE.search(key):
+            if SENSITIVE.search(key) and not public_token_type(key,value):
                 self.protect(value)
             if key in parameters:
                 previous = parameters[key]

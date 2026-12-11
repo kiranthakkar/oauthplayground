@@ -27,6 +27,17 @@ class TokenTraceTests(RelayTestCase):
                             "Authorization": "must-not-return"}
         return response
 
+    def test_known_token_type_metadata_is_public_but_unknown_values_and_tokens_stay_masked(self):
+        trace=TokenTrace('metadata-test')
+        cleaned=trace.clean({'requested_token_type':'urn:oci:token-type:oci-rpst',
+          'subject_token_type':'jwt','subject_token':'jwt','access_token':'private-token',
+          'nested':{'requested_token_type':'possibly-secret','subject_token_type':['jwt']}})
+        self.assertEqual(cleaned['requested_token_type'],'urn:oci:token-type:oci-rpst')
+        self.assertEqual(cleaned['subject_token_type'],'jwt');self.assertEqual(cleaned['subject_token'],'[redacted]')
+        self.assertEqual(cleaned['access_token'],'[redacted]')
+        self.assertEqual(cleaned['nested'],{'requested_token_type':'[redacted]','subject_token_type':'[redacted]'})
+        trace.protect('jwt');self.assertEqual(trace.clean('jwt','subject_token_type'),'[redacted]')
+
     def test_refresh_grant_authentication_rotation_and_trace_redaction(self):
         from urllib.parse import parse_qs
         for authentication in ("none", "basic", "body"):

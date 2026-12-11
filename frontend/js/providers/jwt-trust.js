@@ -13,15 +13,15 @@ export function jwtDraft(trust){
 function node(tag,text){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;return el;}
 export function renderJwtFields(draft,viewing,changed){
   const container=$('#jwtTrustFields');container.replaceChildren();const v=draft.jwt||(draft.jwt=jwtDraft(draft.baseline)),resource=draft.capability==='jwt-rpst';
-  const description=node('p',resource?'Resource impersonation is explicit. Review impersonatingResource and workload claim restrictions. Existing user and ID-JAG policies are preserved.':'OAuth access-token and UPST trusts share these attributes. Configure user lookup or explicitly enable service-user impersonation.');description.className='hint full';container.append(description);
+  const description=node('p',resource?'Configure a Resource trust for RPST issuance with explicit resource impersonation and workload claim restrictions.':'OAuth access-token and UPST trusts share these attributes. Configure user lookup or explicitly enable service-user impersonation.');description.className='hint full';container.append(description);
   function input(key,label,{area=false,check=false,hint='',type='text',parent=container}={}){
     const wrap=node('label',label),control=node(area?'textarea':'input');control.id='jwtTrust_'+key;if(!area)control.type=check?'checkbox':type;control.autocomplete='off';control.disabled=viewing;
     if(check){control.checked=v[key];wrap.className='check-label full';}else control.value=v[key];
     control.oninput=control.onchange=()=>{if(control.disabled)return;v[key]=check?control.checked:control.value;changed();if(check)renderJwtFields(draft,viewing,changed);};
     wrap.append(control);if(hint){const help=node('span',hint);help.className='hint';wrap.append(help);}parent.append(wrap);
   }
-  input('allowImpersonation',resource?'allowImpersonation — resource impersonation':'allowImpersonation — service-user impersonation',{check:true});
-  if(resource)input('impersonatingResource','impersonatingResource *',{hint:'Resource type matched by the incoming workload JWT/request; not a user OCID.'});
+  input('allowImpersonation',resource?'allowImpersonation — resource impersonation (required for RPST)':'allowImpersonation — service-user impersonation',{check:true});
+  if(resource)input('impersonatingResource','impersonatingResource *',{hint:'Resource subtype, e.g. githubactions or k8sworkload. Must exactly match res_type in the exchange request or source JWT; not a resource OCID.'});
   const claims=node('div');claims.id='jwtTrustClientClaims';claims.className='fields full jwt-client-claims';container.append(claims);
   input('clientClaimName','clientClaimName (optional)',{parent:claims,hint:'JWT claim identifying the calling application, e.g. aud or appid.'});
   input('clientClaimValues','clientClaimValues (optional)',{parent:claims,area:true,hint:'Allowed values, one per line. Configure together with clientClaimName.'});

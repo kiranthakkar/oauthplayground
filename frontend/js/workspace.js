@@ -10,6 +10,7 @@ export const flowWorkspaces = {
   idjag: 'exchanges',
   jagaccess: 'exchanges',
   upst: 'exchanges',
+  rpst: 'exchanges',
 };
 
 const workspaceLabels = {

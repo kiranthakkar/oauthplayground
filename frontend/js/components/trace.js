@@ -4,7 +4,7 @@ import {redact} from '../security/redaction.js';
 
 const storageKey = 'oauth-playground-trace';
 const maxEntries = 100, maxExchanges = 20, maxEntryChars = 64000, maxSessionBytes = 512 * 1024;
-const flowLabels = {upst:'JWT → UPST',authcode:'Authorization Code',device:'Device Authorization',oidc:'OpenID Connect',twoleg:'Client Credentials',threeleg:'Authorization Code',idjag:'ID token → ID-JAG',jagaccess:'ID-JAG → Access token'};
+const flowLabels = {upst:'JWT → UPST',rpst:'JWT → RPST',authcode:'Authorization Code',device:'Device Authorization',oidc:'OpenID Connect',twoleg:'Client Credentials',threeleg:'Authorization Code',idjag:'ID token → ID-JAG',jagaccess:'ID-JAG → Access token'};
 const saved = readSession(storageKey, []);
 let trace = Array.isArray(saved) ? saved.filter(entry => entry && typeof entry === 'object' && (entry.type !== 'flow' || (typeof entry.id === 'string' && Array.isArray(entry.exchanges) && entry.exchanges.every(exchange => exchange && typeof exchange === 'object')))).slice(-maxEntries).map(entry => redact(entry, '', false)) : [];
 

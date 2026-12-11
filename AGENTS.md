@@ -32,12 +32,13 @@ venv/bin/python server.py
 | `idjag` | ID token → ID-JAG token (RFC 8693) | ID-JAG token only; it is returned in `access_token` |
 | `jagaccess` | ID-JAG token → Access token (JWT bearer) | Access token only |
 | `upst` | JWT → UPST (OCI token exchange) | UPST from token field; no Bearer API test |
+| `rpst` | JWT → RPST (OCI token exchange) | RPST from token field; separate signed OCI API test state |
 
 ## Browser-state requirements
 
 - Main navigation has Playground, Token Exchanges and Provider Configuration. Provider Configuration supports OCI IAM ID-JAG trusts one domain at a time, with independent inbound/outbound editing and outbound allow-lists independent of catalog browsing. Other administration capabilities must not appear operational.
 - Bind flow navigation only through `[data-flow]`, and workspace navigation through `[data-workspace]`. Never bind all `nav button` elements as flows.
-- Keep the six live flow keys, including upst. Authorization Code defaults to OIDC with S256 PKCE; protocol and PKCE are independent from client authentication. Accept legacy `oidc`/`threeleg` pending callbacks by restoring them into `authcode`. Workspace changes preserve each area's last selected flow, DOM inputs, shared connection and flow-specific results.
+- Keep the seven live flow keys, including upst and rpst. Authorization Code defaults to OIDC with S256 PKCE; protocol and PKCE are independent from client authentication. Accept legacy `oidc`/`threeleg` pending callbacks by restoring them into `authcode`. Workspace changes preserve each area's last selected flow, DOM inputs, shared connection and flow-specific results.
 - Device Authorization uses an optional shared deviceAuthorizationEndpoint from discovery or manual entry, saved only in the encrypted connection blob. Allow this optional endpoint to be edited in discovery mode without invalidating the loaded metadata snapshot for the authorization/token endpoints; manual changes to those core endpoints must still invalidate discovery. It needs no authorization endpoint, redirect URI or PKCE. Endpoint changes from discovery require review; an edited device endpoint must never receive a saved secret without explicit reentry.
 - Device sessions snapshot the initiating connection and scopes in page memory. Keep request-code and poll exchanges in one trace group. Wait the supplied interval (default 5 seconds), add 5 seconds permanently on slow_down, and back off on connection failures. Stop on denial, expiry, other OAuth errors or user cancellation. Prevent overlap and ignore late responses from stopped/replaced sessions.
 - Additional device authorization parameters are optional per-flow experiment inputs, empty by default. Parse key=value lines into structured deviceParameters; validate again in Python. Apply only to the initial device endpoint POST, never polling/refresh or saved profiles. Block scope/client authentication/grant/code overrides, reject duplicate/malformed lines, and capture extras in the existing sanitized trace.
@@ -288,3 +289,38 @@ API response handling and sanitize token/signature echoes. Append to the issuing
 UPST grouped trace as operation api; Authorization stays permanently masked.
 Keep state in page memory. Clear/new UPST/key invalidates old API results and late
 responses. Show encoded UPST by default; trace reveal/redaction remains independent.
+
+## JWT to RPST
+
+RPST is a separate Resource trust configuration and runtime flow. Keep its form
+focused on resource impersonation, impersonatingResource, workload claim validation
+and propagation; hide User subject mapping, service-user rules and the ID-JAG flag.
+For an issuer in a target domain, User and Resource subject types are alternatives,
+not a combined UPST/RPST configuration. Never silently convert an existing trust.
+
+oci-exchange.js reuses orchestration/key/signing behavior through independent
+closure instances owned by upst.js and rpst.js. UPST and RPST must not share JWT
+inputs, parameters, generated private keys, results, request guards or API test
+state. Source/Target use the existing connection drafts. RPST supports explicit
+Playground JWT handoffs or manual paste; Target alone supplies exchange credentials.
+
+RPST sends requested_token_type=urn:oci:token-type:oci-rpst, subject_token_type=jwt,
+subject_token, base64 SPKI public_key, optional res_type and optional rpst_exp.
+Require res_type when absent from the JWT; local decode is only a presence check,
+never signature/trust verification. Preserve resource subtype case and leave
+omitted values out of the actual request. Explicit rpst_exp is an integer from
+20 to 720 minutes; blank uses the provider default. Keep these fields out of
+profiles. This iteration uses OAuth client authentication; no new principal
+signer or SDK integration. OCI API tests and traces retain all existing redaction,
+key/result binding, clearing and stale-response guarantees independently per flow.
+
+Use token menus group eligible destinations in this order: Token exchange, Trust
+configuration, Service users. Keep service-user management outside the trust group,
+hide empty groups, label each group accessibly and preserve existing button IDs,
+eligibility, replacement confirmations, menu closing and no-auto-dispatch behavior.
+
+Trace requested_token_type and subject_token_type are public protocol metadata only
+for explicitly allowlisted JWT/OAuth/OCI type labels. Preserve known scalar values
+in backend observations and frontend persisted/copied traces. Unknown values,
+arrays, actual tokens, credentials and Authorization stay redacted; explicitly
+protected credential values still take precedence over the public label exception.

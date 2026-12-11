@@ -29,6 +29,7 @@
         <button type="button" data-flow="idjag">ID token → ID-JAG<span>Obtain an authorization grant</span></button>
         <button type="button" data-flow="jagaccess">ID-JAG → Access token<span>Redeem at the target domain</span></button>
         <button type="button" data-flow="upst">JWT → UPST<span>OCI IAM Domains</span></button>
+        <button type="button" data-flow="rpst">JWT → RPST<span>OCI resource principal</span></button>
       </nav>
       <div id="configurationNav" hidden><label class="provider-picker">Provider<select id="adminProvider"><option value="">Load provider tools</option></select></label><nav id="trustCapabilityNav" class="flow-nav" aria-label="Trust capabilities"></nav></div>
       <p class="sidebar-note" id="sidebarNote">Standard protocol flows.<br>Your choice of identity provider.</p>
@@ -133,6 +134,25 @@
  </section>
  <p class="hint" id="upstDestination"></p><p class="hint" id="upstInputStatus" role="alert"></p>
  <div class="row"><button type="button" class="primary" id="exchangeUpst">Exchange for UPST →</button></div>
+</div>
+<div class="flow" id="rpst">
+ <h2>JWT to RPST</h2><p class="sub">Exchange a source JWT at the target OCI IAM domain. The RPST and its matching private key are used for OCI request signing, not Bearer API calls.</p>
+ <div class="fields"><label>Get source JWT using<select id="rpstSourceGrant"><option value="authcode">Authorization Code · OIDC</option><option value="twoleg">Client Credentials</option></select></label></div>
+ <div class="row"><button type="button" class="secondary" id="getRpstJwt">Get JWT via Playground →</button></div>
+ <div class="fields"><div class="full"><div class="section-heading"><label for="rpstSubjectToken">Source JWT</label><button type="button" class="secondary" id="clearRpstJwt">Clear JWT</button></div><textarea id="rpstSubjectToken" autocomplete="off" spellcheck="false" placeholder="Paste a signed source JWT; a Source connection is optional when pasting"></textarea></div></div>
+ <label class="check-label"><input type="checkbox" id="decodeRpstJwt"> Show decoded JWT</label><pre id="rpstJwtDecoded" class="token-value" hidden></pre>
+ <div class="fields">
+ <label>res_type<input id="rpstResType" autocomplete="off" placeholder="githubactions"><span class="hint">Must match impersonatingResource in the target RPST trust. Leave blank only when the source JWT contains res_type.</span></label>
+ <label>rpst_exp — lifetime in minutes (optional)<input id="rpstExpiry" type="number" min="20" max="720" step="1" placeholder="Provider default: 20"><span class="hint">20–720 minutes when supplied. Leave blank to omit this parameter.</span></label>
+ </div>
+ <section class="trust-draft"><h3>Workload signing key</h3><p class="hint">Generate this after returning from sign-in. Keys stay in this page's memory and are lost on reload. This key is separate from the source provider's JWT-signing key. Download the private key explicitly if you need to use the RPST outside this page.</p>
+ <div class="fields"><label>Public key source<select id="rpstKeyMode"><option value="generate">Generate in browser · RSA 2048</option><option value="paste">Paste existing public key</option></select></label></div>
+ <div class="row" id="rpstGeneratedActions"><button type="button" class="secondary" id="generateRpstKey">Generate key pair</button><button type="button" class="secondary" id="downloadRpstPrivateKey" disabled>Download private key</button></div>
+ <div class="fields"><label class="full">Public key (PUBLIC KEY PEM or base64 SPKI)<textarea id="rpstPublicKey" readonly autocomplete="off" spellcheck="false"></textarea></label></div>
+ <div class="row"><button type="button" class="secondary" id="clearRpstKey">Clear key</button></div><p class="hint" id="rpstKeyStatus" role="status">No signing key prepared.</p>
+ </section>
+ <p class="hint" id="rpstDestination"></p><p class="hint" id="rpstInputStatus" role="alert"></p>
+ <div class="row"><button type="button" class="primary" id="exchangeRpst">Exchange for RPST →</button></div>
 </div>
 
         </section>

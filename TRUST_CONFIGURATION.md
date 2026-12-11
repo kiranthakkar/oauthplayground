@@ -162,3 +162,19 @@ client claim name/values together in a two-column group (stacked on small screen
 Impersonation rules have a compact explicit Load / refresh users action in their
 heading and compact per-row Remove rule buttons. Use a native service-user dropdown
 without a search input; show the selected ID below it and preserve unloaded saved IDs.
+
+### RPST configuration and testing
+
+The RPST capability is a Resource trust form with required explicit resource
+impersonation and impersonatingResource; optional claimValidations and ext_
+claimPropagations restrict workload identities. User mapping/service-user controls
+and the unrelated ID-JAG flag are hidden. The issuer verification key in this form
+is separate from the workload key supplied during runtime exchange. Review/apply
+still performs read-only preparation, fresh preflight and saved-value verification.
+UPST User and RPST Resource configurations are alternatives for one issuer/domain;
+existing User trusts are not silently converted.
+
+Runtime JWT → RPST uses the Target OAuth client, res_type from the request or JWT,
+optional rpst_exp, and its own browser key/result/API-test state. Configuring a
+trust does not grant OCI resource permissions: the target tenancy's IAM policies
+must authorize the resulting resource principal separately.

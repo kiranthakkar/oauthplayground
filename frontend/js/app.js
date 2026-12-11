@@ -1,3 +1,4 @@
+import {bindRpst,forgetRpstKeys} from './rpst.js';
 import {bindUpst,forgetUpstKeys} from './upst.js';
 import {bindProviderConfiguration, loadProviderTools} from './provider-configuration.js';
 import {bindExchanges, useIdJagInNextExchange, usePlaygroundIdToken} from './exchanges.js';
@@ -19,11 +20,12 @@ export function bindControls() {
   bindConnections(renderAuthorizationWarning);
   bindExchanges();
   bindUpst();
+  bindRpst();
   bindProviderConfiguration();
   bindIdJagHandoff(useIdJagInNextExchange);
   bindIdTokenHandoff(usePlaygroundIdToken);
   bindRefreshAction(refreshAccessToken);
-  bindTokenLifecycle(flow => { if (flow === 'device') clearDeviceAuthorization();if(flow==='upst')forgetUpstKeys(); });
+  bindTokenLifecycle(flow => { if (flow === 'device') clearDeviceAuthorization();if(flow==='upst')forgetUpstKeys();if(flow==='rpst')forgetRpstKeys(); });
   bindDeviceAuthorization();
   bindApiTester(flow => tokenResultsByFlow[flow]);
   bindAuthorizationOptions(() => { renderFlowGuide(); renderTokenResult(); });

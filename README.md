@@ -379,3 +379,32 @@ Clearing/replacing the key or clearing tokens also clears the API test and ignor
 late responses. No SDK or private-key import is used.
 
 Request reference: [Oracle JWT-to-UPST exchange](https://docs.oracle.com/en-us/iaas/Content/Identity/api-getstarted/json_web_token_exchange.htm).
+
+### JWT → RPST
+
+Configure the target trust in **Trust configuration → JWT → RPST** using fixed
+`subjectType=Resource`, explicit `allowImpersonation`, an `impersonatingResource`
+subtype, trusted issuer verification key, allowed OAuth clients and optional
+workload claim validations/propagations. This is independent of UPST user/service-
+user configuration. A User trust cannot be silently converted to a Resource trust.
+
+In **Token exchange → JWT → RPST**, obtain a JWT from the Source IdP via Playground
+where applicable, or paste a JWT acquired elsewhere. Target supplies the receiving
+OCI domain and OAuth client authentication. Set **res_type** to match the target
+trust's `impersonatingResource`, or leave it blank when the JWT already has that
+claim. Optional **rpst_exp** is a lifetime of 20–720 minutes; blank omits it and
+uses Oracle's default (20 minutes).
+
+Generate a browser RSA key after returning from sign-in or paste a public key.
+Copy/Decode/Clear, explicit private-key download, grouped trace and GET-only
+**Test an OCI API** work like UPST, with independent keys, token results, API URLs,
+responses and request state. Clearing RPST does not clear UPST. Private keys stay
+in browser memory; pasted public keys cannot sign API calls. Only Target
+credentials are used for exchange, and no SDK is used.
+
+[Oracle JWT-to-RPST request and trust requirements](https://docs.oracle.com/en-us/iaas/Content/Identity/api-getstarted/token_exchange_grant_type_workload_id-federation.htm).
+
+Use token menus distinguish **Token exchange**, **Trust configuration** and
+**Service users**, in that order. Only eligible groups appear. Trust destinations
+are labelled for OCI IAM Domains; service-user management has its own group.
+Handoffs still only fill the selected destination and never send automatically.

@@ -17,9 +17,11 @@ export function clientCredentialsHandoffResult() {
     (!result.body.token_type || String(result.body.token_type).toLowerCase()==='bearer') &&
     result.connection?.tokenEndpoint ? result : null;
 }
-let onUpstHandoff=()=>{};
-export function bindUpstHandoff(action){onUpstHandoff=action;}
-export function upstHandoffResult(kind){
+const ociHandoffs=new Map();
+export function bindOciHandoff(flow,action){ociHandoffs.set(flow,action);}
+export function bindUpstHandoff(action){bindOciHandoff('upst',action);}
+export const upstHandoffResult=kind=>ociHandoffResult(kind);
+export function ociHandoffResult(kind){
   const result=latestTokenResult;
   if(!['id_token','access_token'].includes(kind)||!result||!['authcode','device','twoleg'].includes(result.flow)||result.status<200||result.status>=300||result.body.error||!result.connection?.tokenEndpoint)return null;
   if(kind==='id_token'&&!idTokenHandoffResult())return null;
@@ -43,6 +45,7 @@ const tokenResponseLayout = {
   idjag: {showIdToken: false, tokenLabel: 'ID-JAG token'},
   jagaccess: {showIdToken: false, tokenLabel: 'Access token'},
   upst: {showIdToken:false,tokenLabel:'UPST'},
+  rpst: {showIdToken:false,tokenLabel:'RPST'},
 };
 export function tokenResultPanel() {
   let panel = document.querySelector('#tokenResult');
@@ -58,16 +61,20 @@ export function tokenResultPanel() {
         <div class="section-heading"><h3>ID token</h3><button type="button" class="secondary" id="copyIdToken">Copy encoded token</button></div>
         <label class="check-label"><input type="checkbox" id="decodeIdToken"> Show decoded token</label>
         <pre class="token-value" id="idTokenValue"></pre>
-        <details class="token-use" id="idTokenHandoff" name="token-use" hidden><summary aria-label="Use ID token">Use token <span aria-hidden="true">▾</span></summary><div class="token-use-options"><button type="button" id="useForIdJag">ID token → ID-JAG exchange</button><button type="button" id="useIdTokenForUpst" hidden>JWT → UPST</button><p class="hint">Fills the destination form. Review before sending.</p></div></details>
+        <details class="token-use" id="idTokenHandoff" name="token-use" hidden><summary aria-label="Use ID token">Use token <span aria-hidden="true">▾</span></summary><div class="token-use-options"><section class="token-use-group" role="group" aria-labelledby="idTokenExchangeHeading"><h4 id="idTokenExchangeHeading">Token exchange</h4><button type="button" id="useForIdJag">ID token → ID-JAG exchange</button><button type="button" id="useIdTokenForUpst" hidden>JWT → UPST</button><button type="button" id="useIdTokenForRpst" hidden>JWT → RPST</button></section><p class="hint">Fills the destination form. Review before sending.</p></div></details>
       </section>
       <section class="token-card">
         <div class="section-heading"><h3 id="accessTokenLabel">Access token</h3><button type="button" class="secondary" id="copyAccessToken">Copy encoded token</button></div>
         <label class="check-label"><input type="checkbox" id="decodeAccessToken"> Show decoded token</label>
         <pre class="token-value" id="accessTokenValue"></pre>
         <details class="token-use" id="accessTokenHandoff" name="token-use" hidden><summary id="accessTokenUseSummary" aria-label="Use access token">Use token <span aria-hidden="true">▾</span></summary><div class="token-use-options">
-          <div id="trustSetupHandoff" hidden><p class="hint">OCI IAM Domains · Trust Configuration</p>${OCI_CAPABILITIES.map((capability,index)=>`<button type="button" id="${index===0?'useForTrustSetup':'useForTrust_'+capability.id}">${capability.label}</button>`).join('')}<button type="button" id="useForServiceUsers">Service users</button></div>
-          <div id="upstJwtHandoff" hidden><button type="button" id="useAccessTokenForUpst">JWT → UPST</button></div>
-          <div id="idJagHandoff" hidden><button type="button" id="useInNextExchange">ID-JAG → Access token exchange</button></div>
+          <section id="tokenExchangeHandoff" class="token-use-group" role="group" aria-labelledby="accessTokenExchangeHeading" hidden>
+            <h4 id="accessTokenExchangeHeading">Token exchange</h4>
+            <div id="upstJwtHandoff" hidden><button type="button" id="useAccessTokenForUpst">JWT → UPST</button><button type="button" id="useAccessTokenForRpst">JWT → RPST</button></div>
+            <div id="idJagHandoff" hidden><button type="button" id="useInNextExchange">ID-JAG → Access token exchange</button></div>
+          </section>
+          <section id="trustSetupHandoff" class="token-use-group" role="group" aria-labelledby="trustSetupHeading" hidden><h4 id="trustSetupHeading">Trust configuration<span class="token-use-provider">OCI IAM Domains</span></h4>${OCI_CAPABILITIES.map((capability,index)=>`<button type="button" id="${index===0?'useForTrustSetup':'useForTrust_'+capability.id}">${capability.label}</button>`).join('')}</section>
+          <section id="serviceUsersHandoff" class="token-use-group" role="group" aria-labelledby="serviceUsersHeading" hidden><h4 id="serviceUsersHeading">Service users</h4><button type="button" id="useForServiceUsers">Service-user management</button></section>
           <p class="hint">Fills the destination form. Review before sending.</p>
         </div></details>
       </section>
@@ -84,7 +91,7 @@ export function tokenResultPanel() {
     <pre class="token-value" id="tokenResultError" hidden></pre>`;
   document.querySelector('#flowForms').after(panel);
   panel.querySelector('#decodeIdToken').onchange = event => { tokenView.idToken = event.target.checked ? 'decoded' : 'encoded'; renderTokenResult(); };
-  panel.querySelector('#decodeAccessToken').onchange = event => { if(latestTokenResult?.flow==='upst')latestTokenResult.upstDecoded=event.target.checked;else tokenView.accessToken = event.target.checked ? 'decoded' : 'encoded'; renderTokenResult(); };
+  panel.querySelector('#decodeAccessToken').onchange = event => { if(['upst','rpst'].includes(latestTokenResult?.flow))latestTokenResult.ociDecoded=event.target.checked;else tokenView.accessToken = event.target.checked ? 'decoded' : 'encoded'; renderTokenResult(); };
   panel.querySelector('#copyIdToken').onclick = () => copyEncodedToken('id_token');
   panel.querySelector('#copyAccessToken').onclick = () => copyEncodedToken('access_token');
   panel.querySelector('#copyRefreshToken').onclick = () => copyEncodedToken('refresh_token');
@@ -97,8 +104,10 @@ export function tokenResultPanel() {
   OCI_CAPABILITIES.forEach((capability,index)=>{
     panel.querySelector(index===0?'#useForTrustSetup':'#useForTrust_'+capability.id).onclick=useToken(()=>onTrustSetupHandoff(capability.id));
   });
-  panel.querySelector('#useIdTokenForUpst').onclick=useToken(()=>onUpstHandoff('id_token'));
-  panel.querySelector('#useAccessTokenForUpst').onclick=useToken(()=>onUpstHandoff('access_token'));
+  for(const [flow,name] of [['upst','Upst'],['rpst','Rpst']]){
+    panel.querySelector('#useIdTokenFor'+name).onclick=useToken(()=>ociHandoffs.get(flow)?.('id_token'));
+    panel.querySelector('#useAccessTokenFor'+name).onclick=useToken(()=>ociHandoffs.get(flow)?.('access_token'));
+  }
   panel.querySelector('#useForServiceUsers').onclick=useToken(()=>onTrustSetupHandoff('service-users'));
   panel.querySelector('#useForIdJag').onclick = useToken(() => onIdTokenHandoff());
   panel.querySelector('#useInNextExchange').onclick = useToken(() => onIdJagHandoff());
@@ -120,7 +129,7 @@ export function clearTokenResult() {
   onClearTokens(state.flow);
   delete tokenResultsByFlow[state.flow];
   clearApiTest(state.flow);
-  if(state.flow==='upst')clearOciApiTest();
+  if(['upst','rpst'].includes(state.flow))clearOciApiTest(state.flow);
   const panel = document.querySelector('#tokenResult');
   if (panel) {
     for (const selector of ['#idTokenValue', '#accessTokenValue', '#refreshTokenValue', '#refreshConnectionHint', '#refreshTokenStatus', '#refreshTokenError', '#tokenResultError', '#tokenResultStatus']) {
@@ -142,9 +151,9 @@ export function tokenDisplay(token, view) {
   try { return JSON.stringify(decodeJwt(token), null, 2); } catch (error) { return error.message; }
 }
 export function copyEncodedToken(key) {
-  if(latestTokenResult?.flow==='upst'&&key==='access_token')key='token';
+  if(['upst','rpst'].includes(latestTokenResult?.flow)&&key==='access_token')key='token';
   const token = latestTokenResult?.body?.[key];
-  const label = {token:'UPST',id_token:'ID',access_token:'Access',refresh_token:'Refresh'}[key];
+  const label = {token:latestTokenResult?.flow==='rpst'?'RPST':'UPST',id_token:'ID',access_token:'Access',refresh_token:'Refresh'}[key];
   if (!token) return setStatus(`No ${label} token to copy`);
   navigator.clipboard.writeText(token).then(() => setStatus(`${label} token copied`));
 }
@@ -159,12 +168,16 @@ export function renderTokenResult() {
   }
   const {status, body} = latestTokenResult, panel = tokenResultPanel();
   panel.hidden = false;
-  panel.querySelector('#trustSetupHandoff').hidden = !clientCredentialsHandoffResult();
-  panel.querySelector('#useIdTokenForUpst').hidden=!upstHandoffResult('id_token');
+  const adminHandoff=Boolean(clientCredentialsHandoffResult());
+  panel.querySelector('#trustSetupHandoff').hidden = !adminHandoff;
+  panel.querySelector('#serviceUsersHandoff').hidden = !adminHandoff;
+  panel.querySelector('#useIdTokenForUpst').hidden=!ociHandoffResult('id_token');
+  panel.querySelector('#useIdTokenForRpst').hidden=!ociHandoffResult('id_token');
   panel.querySelector('#upstJwtHandoff').hidden=!upstHandoffResult('access_token');
   panel.querySelector('#idTokenHandoff').hidden = !idTokenHandoffResult();
   panel.querySelector('#idJagHandoff').hidden = !(state.flow === 'idjag' && status >= 200 && status < 300 && !body.error && !latestTokenResult.refreshed && typeof body.access_token === 'string' && body.access_token && (!body.issued_token_type || body.issued_token_type === 'urn:ietf:params:oauth:token-type:id-jag'));
-  panel.querySelector('#accessTokenHandoff').hidden = panel.querySelector('#trustSetupHandoff').hidden && panel.querySelector('#idJagHandoff').hidden && panel.querySelector('#upstJwtHandoff').hidden;
+  panel.querySelector('#tokenExchangeHandoff').hidden=panel.querySelector('#idJagHandoff').hidden&&panel.querySelector('#upstJwtHandoff').hidden;
+  panel.querySelector('#accessTokenHandoff').hidden=panel.querySelector('#tokenExchangeHandoff').hidden&&panel.querySelector('#trustSetupHandoff').hidden&&panel.querySelector('#serviceUsersHandoff').hidden;
   panel.querySelector('#accessTokenUseSummary').setAttribute('aria-label',state.flow==='idjag'?'Use ID-JAG token':'Use access token');
   const layout = {...tokenResponseLayout[state.flow]};
   if (state.flow === 'authcode') layout.showIdToken = latestTokenResult.protocol === 'oidc';
@@ -177,13 +190,13 @@ export function renderTokenResult() {
   panel.querySelector('.fields').style.gridTemplateColumns = layout.showIdToken ? '' : '1fr';
   panel.querySelector('#accessTokenLabel').textContent = layout.tokenLabel;
   panel.querySelector('#idTokenValue').textContent = tokenDisplay(body.id_token, tokenView.idToken);
-  const resultToken=state.flow==='upst'?body.token:body.access_token;
-  const accessView=state.flow==='upst'?(latestTokenResult.upstDecoded?'decoded':'encoded'):tokenView.accessToken;
+  const resultToken=['upst','rpst'].includes(state.flow)?body.token:body.access_token;
+  const accessView=['upst','rpst'].includes(state.flow)?(latestTokenResult.ociDecoded?'decoded':'encoded'):tokenView.accessToken;
   panel.querySelector('#accessTokenValue').textContent=tokenDisplay(resultToken,accessView);
   panel.querySelector('#decodeIdToken').checked = tokenView.idToken === 'decoded';
   panel.querySelector('#decodeAccessToken').checked = accessView === 'decoded';
   const error = panel.querySelector('#tokenResultError');
-  const hasTokens = state.flow==='upst'?body.token:body.id_token || body.access_token;
+  const hasTokens = ['upst','rpst'].includes(state.flow)?body.token:body.id_token || body.access_token;
   error.hidden = Boolean(hasTokens);
   if (!hasTokens) error.textContent = JSON.stringify(redact(body), null, 2);
 }
@@ -196,7 +209,7 @@ export function showTokenResult(status, body, resultFlow = state.flow, context =
 // Refresh credentials and connection snapshots live only in this flow's page memory.
 function renderRefreshToken(panel, result) {
   const token = result.body.refresh_token;
-  const available = result.flow!=='upst' && typeof token === 'string' && Boolean(token);
+  const available = !['upst','rpst'].includes(result.flow) && typeof token === 'string' && Boolean(token);
   panel.querySelector('#refreshTokenCard').hidden = !available;
   panel.querySelector('#refreshTokenValue').textContent = available ? (result.revealRefresh ? token : 'Hidden — use Reveal refresh token or Copy encoded token.') : '';
   panel.querySelector('#revealRefreshToken').checked = Boolean(result.revealRefresh);

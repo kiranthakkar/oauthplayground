@@ -68,6 +68,19 @@ class CapabilityTests(unittest.TestCase):
         self.assertEqual(body['subjectType'],'Resource');self.assertEqual(body['impersonatingResource'],'githubactions')
         self.assertNotIn('subjectMappingAttribute',body);self.assertNotIn('impersonationServiceUsers',body)
         self.assertEqual(self.apply(plan)['state'],'complete')
+    def test_new_rpst_trust_uses_resource_configuration_without_user_fields(self):
+        self.edit['capability']='jwt-rpst';settings=self.edit['settings']
+        settings.update(allowImpersonation=True,impersonatingResource='githubactions',
+          impersonationServiceUsers=[{'index':None,'rule':'sub eq *','value':'user-only'}],
+          claimValidations=[{'index':None,'name':'tenant','value':'trusted'}],claimPropagations=['ext_tenant'])
+        plan=self.prepare();body=plan['operations'][0]['body']
+        self.assertEqual(body['subjectType'],'Resource');self.assertTrue(body['allowImpersonation'])
+        self.assertEqual(body['impersonatingResource'],'githubactions')
+        for key in ('subjectClaimName','subjectMappingAttribute','impersonationServiceUsers','idJagClients','idJagEnabled'):
+            self.assertNotIn(key,body)
+        self.assertTrue(all(request.get_method()=='GET' for request in self.api.requests))
+        self.assertEqual(self.apply(plan)['state'],'complete')
+
     def test_shared_idjag_unknown_settings_and_other_clients_survive_edit(self):
         saved=self.existing();policies=copy.deepcopy(saved['idJagClients'])
         self.edit['common']['description']='Updated description'

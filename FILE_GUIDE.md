@@ -254,3 +254,13 @@ The active OCI UI has one domain session selector and five explicit Playground t
   protecting signature/token values and reusing bounded API response handling.
 - `tests/test_oci_api.py`: synthetic signed-GET forwarding, envelope validation,
   redaction, redirects, connection failures and response-size regression coverage.
+
+- `frontend/js/oci-exchange.js`: common OCI token exchange, WebCrypto key and signing
+  behavior; factory instances retain independent private state for each flow.
+- `frontend/js/upst.js`: UPST-specific instance and compatibility exports.
+- `frontend/js/rpst.js`: separate RPST instance and res_type/rpst_exp validation.
+- `backend/oauth/oci_tokens.py`: common JWT and public SPKI validation/parameters.
+- `backend/oauth/rpst.py`: RPST-only subtype, conditional JWT claim and lifetime
+  checks; fixed RPST requested token type. UPST parameters stay independent.
+- `tests/test_rpst.py`: synthetic RPST request construction, validation, tracing,
+  conditional omission, UPST isolation and public/private asset checks.

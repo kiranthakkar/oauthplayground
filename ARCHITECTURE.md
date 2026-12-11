@@ -418,3 +418,14 @@ shared bounded API-response transport. OAuth Bearer testing remains independent.
 Both hops join the UPST trace; token/signature echoes and Authorization are masked.
 Request-signature references: [Oracle signing requirements](https://docs.oracle.com/en-us/iaas/Content/API/Concepts/signingrequests.htm)
 and [SDK security-token key identifier](https://github.com/oracle/oci-python-sdk/blob/master/src/oci/auth/signers/security_token_signer.py).
+
+### Separate RPST runtime
+
+UPST/RPST orchestration is shared by oci-exchange.js, instantiated separately in
+upst.js and rpst.js. Each closure owns its key pair, request guards and exact
+issued-result binding. The OCI API tester keeps a map of independent flow states
+and signer callbacks. Token displays read the token field for both flows and
+never expose either to bearer API testing or refresh. RPST-only parameters are
+validated in rpst.js and backend/oauth/rpst.py; shared public-key/JWT validation
+is in backend/oauth/oci_tokens.py. No runtime provider administration is invoked.
+The RPST trust form remains resource-specific with reviewed administration.

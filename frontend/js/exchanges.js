@@ -1,3 +1,4 @@
+import {renderRpstDestination} from './rpst.js';
 import {renderUpstDestination} from './upst.js';
 // Runtime exchange orchestration; independent of provider administration adapters.
 import {$, setStatus} from './dom.js';
@@ -40,7 +41,7 @@ export function usePlaygroundIdToken() {
 }
 let suggestedAudience = '';
 export function renderExchangeConnections() {
-  renderUpstDestination();
+  renderUpstDestination();renderRpstDestination();
   const target = contextConnection('target'), input = $('#exchangeAudience');
   if (suggestedAudience !== null && (!input.value || input.value === suggestedAudience)) {
     input.value = target.issuer || '';
