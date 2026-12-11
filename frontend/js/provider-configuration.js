@@ -6,7 +6,7 @@ import {clientCredentialsHandoffResult, bindTrustSetupHandoff} from './component
 import {selectWorkspace, selectFlow} from './playground/flows.js';
 import {trustWizard, sourceFormEnabled, wizardMode, wizardRoles, wizardSelections, wizardTemplates, renderWizard, moveWizardFields, renderTrustTable, resetWizardTrust, selectWizardTrust, trustDraftAction, showWizardStep, bindTrustWizard} from './providers/trust-wizard.js';
 // Generic provider forms and review lifecycle; vendor request construction stays in Python.
-import {$, setStatus} from './dom.js';
+import {setTone,$, setStatus} from './dom.js';
 import {postJson} from './api.js';
 
 export const providerState = {providers:[],csrf:'',loaded:false,loading:false,revision:0,plan:null,busy:false,
@@ -265,6 +265,7 @@ export function renderProviderPlan(plan) {
   $('#applyProviderPlan').classList.toggle('danger',deleting);
   $('#providerPlanNotice').textContent=plan.validationNotice || 'The selected domain changes apply separately. Completed writes are not automatically rolled back.';
   $('#providerPlanSummary').textContent = 'Plan '+plan.id+' · '+plan.state+' · expires '+new Date(plan.expiresAt*1000).toLocaleTimeString();
+  setTone($('#providerPlanSummary'),plan.operations.some(change=>change.result?.state==='unknown')?'unknown':plan.state);
   const container = $('#providerPlanOperations'); container.replaceChildren();
   for (const change of plan.operations) {
     const card = node('section',undefined,'provider-operation');
@@ -280,6 +281,19 @@ export function renderProviderPlan(plan) {
       details.append(node('summary','Full JSON request'),node('pre',JSON.stringify(change.body,null,2),'token-value'));
       card.append(details);
     }
+    if(change.after){
+      const expected=node('details');expected.append(node('summary','Expected trust configuration JSON'),node('pre',JSON.stringify(change.after,null,2),'token-value'));card.append(expected);
+    }
+    const observed=change.result?.writeResult;
+    if(observed){
+      const verification=observed.verification||{};
+      card.append(node('p',verification.state==='matched'?'Saved state matches the reviewed fields: '+(verification.fields||[]).join(', ')+'.':verification.state==='not_required'?'No write was needed; the loaded trust is unchanged.':verification.state==='not_applicable'?'Whole-trust deletion was accepted.':'Saved-state verification: '+(verification.state||'unavailable')+'. Do not retry automatically.','hint'));
+      for(const [key,label] of [['providerResponse','Provider write response JSON · trust fields'],['savedTrust',change.method==='NONE'?'Loaded trust JSON · no write':'Saved trust JSON · read back']]){
+        if(!Object.hasOwn(observed,key))continue;
+        const details=node('details');details.append(node('summary',label),node('pre',JSON.stringify(observed[key],null,2),'token-value'));card.append(details);
+      }
+      card.append(node('p','The request is the reviewed payload. Known trust fields are shown. The saved trust also includes unchanged settings and provider-assigned IDs, metadata or defaults. The editor refreshes only when you Load trusts.','hint'));
+    }
     const keys = [...new Set([...Object.keys(change.before || {}),...Object.keys(change.after || {})])];
     let changed = 0;
     for (const key of keys) {
@@ -293,7 +307,7 @@ export function renderProviderPlan(plan) {
       card.append(details);
     }
     if (!changed) card.append(node('p','No changes required.','hint'));
-    if (change.result) card.append(node('p',change.result.state+(change.result.error ? ' · '+providerErrorMessage(change.result) : '')+(change.result.trustId ? ' · Trust '+change.result.trustId : ''),'provider-outcome'));
+    if (change.result) {const outcome=node('p',change.result.state+(change.result.error ? ' · '+providerErrorMessage(change.result) : '')+(change.result.trustId ? ' · Trust '+change.result.trustId : ''),'provider-outcome');setTone(outcome,change.result.state);card.append(outcome);}
     else if (plan.state !== 'prepared') card.append(node('p','Not started.','hint'));
     container.append(card);
   }

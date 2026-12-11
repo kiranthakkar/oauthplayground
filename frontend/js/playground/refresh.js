@@ -2,10 +2,10 @@
 import {setStatus} from '../dom.js';
 import {state} from '../state.js';
 import {tokenResultsByFlow, renderTokenResult} from '../components/tokens.js';
-import {requestToken} from './requests.js';
+import {requestToken,tokenRequestPending} from './requests.js';
 
 export async function refreshAccessToken() {
-  if(['upst','rpst'].includes(state.flow))return;
+  if(['upst','rpst'].includes(state.flow)||tokenRequestPending(state.flow))return;
   const result = state.workspace === 'configure' ? null : tokenResultsByFlow[state.flow];
   if (!result?.connection || result.refreshPending || result.refreshInvalid) return;
   const token = result.body.refresh_token;
@@ -27,7 +27,7 @@ export async function refreshAccessToken() {
       result.status = response.status;
       result.traceFlowId = response.traceFlowId;
       result.refreshed = true;
-      setStatus('Access token refreshed');
+      setStatus('Access token refreshed','success');
     } else {
       result.refreshError = {status:response.status,...response.body};
       result.refreshInvalid = response.body.error === 'invalid_grant';
@@ -35,7 +35,7 @@ export async function refreshAccessToken() {
         result.refreshError = {error:'The refresh response did not contain an access token. Restart authorization before retrying; the provider may have rotated the refresh token.'};
         result.refreshInvalid = true;
       }
-      setStatus('Refresh failed');
+      setStatus('Refresh failed','error');
     }
   } finally {
     result.refreshPending = false;

@@ -1,6 +1,6 @@
 import {configureServiceUsers,renderServiceUsers} from './service-users.js';
 // Single-domain administration. All sessions, drafts and credentials are page-memory only.
-import {$,setStatus} from '../dom.js';
+import {$,setStatus,setTone} from '../dom.js';
 import {trustCapabilities,capabilitySummary,capabilityLabel,canonicalTrustCapability} from './trust-capabilities.js';
 import {selectFlow} from '../playground/flows.js';
 import {directionalState,configureDirectionalEditor,captureDirectionalEditor,renderDirectionalEditor,
@@ -9,7 +9,7 @@ const clone=value=>JSON.parse(JSON.stringify(value));
 export const domainState={enabled:false,sessions:new Map(),active:null,revision:0,running:null,capability:'idjag-inbound',section:'trusts'};
 let config;
 const current=()=>domainState.sessions.get(domainState.active);
-const status=text=>{$('#domainStatus').textContent=text;};
+const status=(text,tone='neutral')=>{$('#domainStatus').textContent=text;setTone($('#domainStatus'),tone);};
 const message=text=>{$('#providerStatus').textContent=text;};
 function node(tag,text){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;return el;}
 export function domainOrigin(value){
@@ -284,8 +284,8 @@ export async function readDomainTrusts(){
       }
     }
     entry.status=entry.trusts.length+' trusts loaded. Select a trust or create a new one.';
-    if(domainState.active===key){if(entry.refreshTrust)activateTrustDomain(entry.origin);renderDomainTrusts();status(entry.status);}
-  }catch(error){if(entry.revision===revision){entry.status='Read failed: '+error.message;if(domainState.active===key)status(entry.status);}}
+    if(domainState.active===key){if(entry.refreshTrust)activateTrustDomain(entry.origin);renderDomainTrusts();status(entry.status,'success');}
+  }catch(error){if(entry.revision===revision){entry.status='Read failed: '+error.message;if(domainState.active===key)status(entry.status,'error');}}
   finally{config.state.busy=false;domainState.running=null;renderDomainActions();}
 }
 export async function prepareDomainTrust(){

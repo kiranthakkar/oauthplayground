@@ -507,7 +507,7 @@ class DirectionalTrustTests(unittest.TestCase):
         self.assertEqual(result['state'],'complete')
         self.assertNotIn('subjectType',self.api.trusts['source']['source-new'])
 
-    def test_inbound_edits_remove_legacy_user_type_and_preserve_unrelated_values(self):
+    def test_inbound_edits_preserve_saved_subject_type_and_ignore_legacy_input(self):
         trust,e=self.existing();e['direction']='inbound'
         from backend.providers.adapters.oci_iam import trust_view
         for index,value in enumerate((None,'User','App','Resource')):
@@ -519,15 +519,27 @@ class DirectionalTrustTests(unittest.TestCase):
                 e['inbound']['subjectMappingAttribute']='mapping'+str(index)
                 policies=copy.deepcopy(trust['idJagClients'])
                 plan=self.prepare();op=plan['operations'][0]
-                expected=None if value=='User' else value
-                if value=='User':self.assertIn({'op':'REMOVE','path':'subjectType'},op['body']['Operations'])
-                else:self.assertTrue(all(change['path']!='subjectType' for change in op['body']['Operations']))
+                expected=value
+                self.assertTrue(all(change['path']!='subjectType' for change in op['body']['Operations']))
                 if expected is None:self.assertNotIn('subjectType',op['after'])
                 else:self.assertEqual(op['after']['subjectType'],expected)
                 self.assertEqual(self.apply(plan)['state'],'complete')
                 self.assertEqual(trust.get('subjectType'),expected)
                 if expected is None:self.assertNotIn('subjectType',trust)
                 self.assertEqual(trust['idJagClients'],policies)
+
+    def test_unchanged_inbound_shared_user_trust_does_not_prepare_cleanup_write(self):
+        trust,e=self.existing();e['direction']='inbound'
+        original=copy.deepcopy(trust)
+        plan=self.prepare();operation=plan['operations'][0]
+        self.assertEqual(operation['method'],'NONE')
+        self.assertEqual(operation['body']['Operations'],[])
+        self.assertEqual(operation['after']['subjectType'],'User')
+        writes=sum(request.get_method()!='GET' for request in self.api.requests)
+        result=self.apply(plan)
+        self.assertEqual(result['operations'][0]['result']['state'],'unchanged')
+        self.assertEqual(sum(request.get_method()!='GET' for request in self.api.requests),writes)
+        self.assertEqual(trust,original)
 
     def test_inbound_duplicate_omits_subject_type_without_modifying_template(self):
         trust,e=self.existing();original=copy.deepcopy(trust)
@@ -564,27 +576,27 @@ class DirectionalTrustTests(unittest.TestCase):
         applied=self.service.apply({key:payload[key] for key in ('providerId','operationId','mode','environments')}|{'planId':plan['id']})
         self.assertEqual(applied['state'],'complete');self.assertEqual(saved['subjectType'],'Resource')
 
-    def test_legacy_target_update_removes_previously_added_user_type(self):
+    def test_legacy_target_update_preserves_shared_user_subject_type(self):
         saved={'id':'old-inbound','type':'JWT','issuer':PAYLOAD['fields']['sourceIssuer'],
             'name':'Existing target','active':True,'subjectType':'User','subjectMappingAttribute':'userName',
             'publicKeyEndpoint':'https://source.example/keys','idJagClients':[],'oauthClients':[]}
         self.api.trusts['target'][saved['id']]=saved
         payload=copy.deepcopy(PAYLOAD);payload.update(mode='target',environments={'target':ENVS['target']},trustIds={'target':saved['id']})
         plan=self.service.prepare(payload);op=plan['operations'][0]
-        self.assertIn({'op':'REMOVE','path':'subjectType'},op['body']['Operations'])
-        self.assertNotIn('subjectType',op['after'])
+        self.assertTrue(all(change['path']!='subjectType' for change in op['body']['Operations']))
+        self.assertEqual(op['after']['subjectType'],'User')
         result=self.service.apply({key:payload[key] for key in ('providerId','operationId','mode','environments')}|{'planId':plan['id']})
-        self.assertEqual(result['state'],'complete');self.assertNotIn('subjectType',saved)
+        self.assertEqual(result['state'],'complete');self.assertEqual(saved['subjectType'],'User')
 
-    def test_ignored_subject_type_cleanup_is_uncertain_and_not_retried(self):
+    def test_provider_dropping_preserved_user_type_is_uncertain_and_not_retried(self):
         trust,e=self.existing();e['direction']='inbound'
-        e['inbound'].pop('subjectType');plan=self.prepare();original=self.api.open
-        from test_providers import Response
-        def ignore_patch(request,timeout):
-            if request.get_method()=='PATCH':
-                self.api.requests.append(request);return Response(copy.deepcopy(trust))
-            return original(request,timeout)
-        with patch('backend.shared.transport.urlopen',side_effect=ignore_patch):
+        e['inbound'].pop('subjectType');e['common']['description']='Reviewed inbound change'
+        plan=self.prepare();original=self.api.open
+        def drop_saved_type(request,timeout):
+            response=original(request,timeout)
+            if request.get_method()=='PATCH':trust.pop('subjectType',None)
+            return response
+        with patch('backend.shared.transport.urlopen',side_effect=drop_saved_type):
             result=self.apply(plan)
             self.assertEqual(result['operations'][0]['result']['state'],'unknown')
             count=len(self.api.requests);self.apply(plan);self.assertEqual(len(self.api.requests),count)

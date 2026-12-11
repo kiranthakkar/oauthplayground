@@ -9,12 +9,17 @@ let discoveryRequest = 0, discoveryLoadedAt = '';
 let onConnectionChange = () => {};
 export let connectionContext = 'playground';
 const connectionDrafts = {};
+let cleanConnection='',credentialReference={};
+const referenceFields=value=>value?.authorizationContextId?{authorizationContextId:value.authorizationContextId,authorizationState:value.authorizationState}:{};
+const connectionSnapshot=()=>JSON.stringify({...connectionFields(),name:$('#profileName').value});
+export const connectionHasUnsavedChanges=()=>Boolean(cleanConnection&&connectionSnapshot()!==cleanConnection);
+function confirmConnectionReplacement(){return !connectionHasUnsavedChanges()||confirm('Discard unsaved '+(connectionContext==='playground'?'Playground':connectionContext)+' connection changes?');}
 let pendingExchangeProfiles=null;
 const deletingProfiles = new Set();
 let onContextsChange = () => {};
 export function bindConnectionContexts(callback) { onContextsChange = callback; }
 function captureConnection() {
-  return {fields:connectionFields(), loadedMetadataUrl, discoveryLoadedAt,
+  return {fields:connectionFields(), loadedMetadataUrl, discoveryLoadedAt, cleanConnection,
     name:$('#profileName').value, secretHint:$('[data-connection="clientSecret"]').placeholder,
     status:$('#connectionStatus').textContent, discoveryStatus:$('#discoveryStatus').textContent,
     open:!$('#connection').hidden};
@@ -59,7 +64,7 @@ export function preparePlaygroundFromSource() {
     return false;
   }
   const existing = connectionContext === 'playground' ? captureConnection() : connectionDrafts.playground;
-  const differs = [...connectionKeys,'profileId'].some(key => (existing?.fields[key] || '') !== (source.fields[key] || '')) ||
+  const differs = [...connectionKeys,'profileId','authorizationContextId'].some(key => (existing?.fields[key] || '') !== (source.fields[key] || '')) ||
     (existing?.name || '') !== (source.name || '');
   if (existing && (hasConnectionSettings(existing.fields) || existing.name) && differs &&
       !confirm('Replace existing Playground connection settings, including unsaved edits, with the Source connection? Target and exchange inputs will stay unchanged.')) return false;
@@ -72,9 +77,10 @@ export function preparePlaygroundFromSource() {
 export function prepareSourceConnection(connection) {
   const fields = Object.fromEntries(connectionKeys.map(key => [key,connection[key] || '']));
   fields.profileId = connection.profileId || '';
+  Object.assign(fields,referenceFields(connection));
   const current = contextConnection('source');
   const hasSettings = hasConnectionSettings(current);
-  const differs = [...connectionKeys,'profileId'].some(key => (current[key] || '') !== (fields[key] || ''));
+  const differs = [...connectionKeys,'profileId','authorizationContextId'].some(key => (current[key] || '') !== (fields[key] || ''));
   if (hasSettings && differs && !confirm('Replace existing Source connection settings, including unsaved edits, with the connection that issued this token? Target settings will stay unchanged.')) return false;
   if (connectionContext === 'source') {
     // The Playground action normally runs in its own context; keep this helper safe for direct callers.
@@ -100,12 +106,14 @@ export function switchConnectionContext(context) {
   if (draft) {
     for (const key of connectionKeys) setConnectionValue(key,draft.fields[key]);
     activeProfile = draft.fields.profileId || '';
+    credentialReference=referenceFields(draft.fields);
     loadedMetadataUrl = draft.loadedMetadataUrl;
     discoveryLoadedAt = draft.discoveryLoadedAt;
     $('#profileName').value = draft.name;
     $('[data-connection="clientSecret"]').placeholder = draft.secretHint;
     $('#connectionStatus').textContent = draft.status;
     $('#discoveryStatus').textContent = draft.discoveryStatus;
+    cleanConnection=draft.cleanConnection||connectionSnapshot();
   }
   renderProfiles();
   $('#deleteProfile').disabled = !activeProfile;
@@ -135,7 +143,7 @@ export function renderConnectionContexts() {
 export function connectionValue(key) { return $('[data-connection="' + key + '"]')?.value.trim() || ''; }
 export function setConnectionValue(key, value) { const input = $('[data-connection="' + key + '"]'); if (input) input.value = value || ''; }
 export function connectionFields() {
-  return {...Object.fromEntries(connectionKeys.map(key => [key, connectionValue(key)])), discoveryLoadedAt, profileId: activeProfile};
+  return {...Object.fromEntries(connectionKeys.map(key => [key, connectionValue(key)])), discoveryLoadedAt, profileId: activeProfile,...(!connectionValue('clientSecret')&&connectionValue('clientAuth')!=='none'?credentialReference:{})};
 }
 export function setConnectionEditorOpen(open) {
   $('#connection').hidden = !open;
@@ -206,6 +214,7 @@ export function invalidateDiscovery() {
   $('#loadMetadata').disabled = false;
 }
 export function resetConnection() {
+  credentialReference={};
   invalidateDiscovery();
   activeProfile = '';
   loadedMetadataUrl = '';
@@ -221,6 +230,7 @@ export function resetConnection() {
   $('#connectionStatus').textContent = 'Unsaved connection. Flow settings below are not saved in profiles.';
   $('#discoveryStatus').textContent = 'Paste the full HTTPS metadata URL, then load the provider configuration.';
   renderConnectionMode();
+  cleanConnection=connectionSnapshot();
 }
 export function applyProfile(profile) {
   resetConnection();
@@ -238,6 +248,7 @@ export function applyProfile(profile) {
   $('#connectionStatus').textContent = profile.configurationUnavailable ? 'Saved configuration unavailable. Enter connection details and save to recreate it.' : 'Saved connection loaded. Flow settings remain independent.';
   $('#discoveryStatus').textContent = discoveryLoadedAt ? 'Using saved provider configuration from ' + new Date(discoveryLoadedAt).toLocaleString() + '. Refresh only when needed.' : 'Using saved provider endpoints. Refresh only when needed.';
   renderConnectionMode();
+  cleanConnection=connectionSnapshot();
   addTrace('Profile loaded', {id: profile.id, name: profile.name});
 }
 export function renderProfiles() {
@@ -314,8 +325,10 @@ export async function loadMetadata() {
 }
 
 export function restorePendingConnection(pending) {
+  credentialReference=referenceFields(pending);
   for (const key of connectionKeys) setConnectionValue(key,pending[key]);
   activeProfile = pending.profileId || '';
+  if(pending.authorizationContextId)$('[data-connection="clientSecret"]').placeholder='Temporary credentials retained by local relay; re-enter to change or save';
   loadedMetadataUrl = pending.metadataUrl || '';
   discoveryLoadedAt = pending.discoveryLoadedAt || '';
 }
@@ -324,8 +337,10 @@ export function bindConnections(onChange = () => {}) {
   onConnectionChange = onChange;
   for (const context of ['source','target']) {
     $('#' + context + 'Profile').onchange = event => {
-      const id = event.target.value;
+      const id = event.target.value,previousContext=connectionContext;
       switchConnectionContext(context);
+      if(id===activeProfile){renderProfiles();return;}
+      if(!confirmConnectionReplacement()){switchConnectionContext(previousContext);renderProfiles();return;}
       const profile = profiles.find(item => item.id === id);
       if (profile) applyProfile(profile); else resetConnection();
     };
@@ -364,11 +379,14 @@ export function bindConnections(onChange = () => {}) {
     renderConnectionSummary();
   }));
   $('#profile').onchange = event => {
+    if(event.target.value===activeProfile){renderProfiles();return;}
+    if(!confirmConnectionReplacement()){renderProfiles();return;}
     const profile = profiles.find(item => item.id === event.target.value);
     if (profile) applyProfile(profile); else resetConnection();
   };
-  $('#newProfile').onclick = () => { resetConnection(); setConnectionEditorOpen(true); addTrace('New connection',{}); };
+  $('#newProfile').onclick = () => { if(!confirmConnectionReplacement())return;resetConnection(); setConnectionEditorOpen(true); addTrace('New connection',{}); };
   $('#saveProfile').onclick = async () => {
+    if(connectionFields().authorizationContextId)return reportError('Re-enter the client secret before saving. Temporary sign-in credentials stay in relay memory and are not saved in profiles.');
     const error = connectionError();
     if (error) return reportError(error);
     const name = $('#profileName').value.trim();

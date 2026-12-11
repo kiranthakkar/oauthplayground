@@ -83,7 +83,7 @@ export function createOciExchange({flow,label,name,parameters=()=>({})}){
     try{
       const publicKey=await normalizeOciPublicKey(keyText);if(revision!==version)return;
       const response=await requestToken(config,{},'/api/jwt-to-'+flow,{subjectToken,publicKey,...extras},{publish:false});
-      if(revision!==version)return;
+      if(revision!==version||response.cancelled)return;
       clearOciApiTest(flow);issuedResult=null;issuedPair=null;issuedToken=null;
       showTokenResult(response.status,response.body,flow,response.context);
       if(response.ok&&typeof response.body.token==='string'&&response.body.token&&pair){issuedResult=tokenResultsByFlow[flow];issuedPair=pair;issuedToken=response.body.token;renderTokenResult();}

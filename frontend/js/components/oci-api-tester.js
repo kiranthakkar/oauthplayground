@@ -1,5 +1,5 @@
 // Independent OCI API state per token flow. Signers own the private CryptoKeys.
-import {$,setStatus} from '../dom.js';
+import {$,setStatus,setTone} from '../dom.js';
 import {state} from '../state.js';
 import {postJson} from '../api.js';
 import {beginExchangeTrace,finishExchangeTrace} from './trace.js';
@@ -40,6 +40,7 @@ export function renderOciApiTester(result){
   panel.querySelector('#ociApiResponse').hidden=!current.response;
   if(current.response){const response=current.response;
     panel.querySelector('#ociApiResponseStatus').textContent='HTTP '+response.status+' · '+response.durationMs+' ms'+(response.truncated?' · Response truncated':'');
+    setTone(panel.querySelector('#ociApiResponseStatus'),response.status);
     panel.querySelector('#ociApiResponseUrl').textContent='GET '+current.responseUrl;
     panel.querySelector('#ociApiHeaders').textContent=JSON.stringify(response.headers,null,2);
     panel.querySelector('#ociApiBody').textContent=response.bodyFormat==='json'?JSON.stringify(response.body,null,2):String(response.body??'');
@@ -62,7 +63,7 @@ export async function sendOciApiTest(){
     finishExchangeTrace(id,{status:response.status,body,provider:envelope.playgroundTrace.provider,durationMs:performance.now()-started});
     if(tests.get(flow)!==attempt||getResult(flow)!==result)return;
     if(response.ok){attempt.response=body;attempt.responseUrl=envelope.playgroundTrace.provider?.request?.url||'OCI API request';}else attempt.error=body.error||'The local relay could not complete the signed GET.';
-    setStatus(response.ok?'OCI API response received':'OCI API request failed');
+    setStatus(response.ok?'OCI API response received':'OCI API request failed',response.ok?body.status:'error');
   }catch(error){
     if(id)finishExchangeTrace(id,{status:relayStatus,error:error.message,durationMs:performance.now()-started});
     if(tests.get(flow)===attempt&&getResult(flow)===result)attempt.error=error.message;

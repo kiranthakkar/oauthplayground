@@ -248,8 +248,8 @@ provider's metadata URL in the shared connection panel.
 ## Trust Configuration
 
 Select a provider in the left sidebar, then a capability. The OCI IAM Domains
-adapter supports ID-JAG inbound, ID-JAG outbound, JWT → OAuth access token,
-JWT → UPST and JWT → RPST configuration. Only installed provider adapters appear;
+adapter supports ID-JAG inbound, ID-JAG outbound, combined JWT → OAuth / UPST,
+and JWT → RPST configuration. Only installed provider adapters appear;
 the runtime Token Exchanges workspace still has its existing ID-JAG flows.
 
 ### Use an access token from Playground
@@ -294,8 +294,8 @@ Neither action can undo a submitted Apply.
 
 Inbound ID-JAG requires nested target/source client bindings, signature verification
 and subjectMappingAttribute; subjectClaimName normally uses sub. subjectType is not
-shown or added on inbound creation. A reviewed inbound edit removes the legacy
-subjectType=User that the old form injected. Outbound uses per-client scope/resource
+shown or added on inbound creation. Inbound edits preserve existing subjectType
+values or absence, including User required by shared OAuth/UPST trusts. Outbound uses per-client scope/resource
 allow-lists and requires a key source for new JWT trust creation even though
 issuance does not read that key. Source allow-lists do not grant target permissions.
 
@@ -328,7 +328,7 @@ on relay restart; trust drafts and admin tokens disappear on page reload.
 ### Token and connection navigation
 
 Token-card **Use token** menus retain separate copy/decode/clear controls. ID tokens
-can be handed to ID-JAG issuance, Client Credentials bearer tokens to the five trust
+can be handed to ID-JAG issuance, Client Credentials bearer tokens to the four trust
 pages, and ID-JAG tokens to access-token redemption. Handoffs fill forms only.
 
 Get ID token via Playground and the return handoff preserve Source/Target drafts
@@ -408,3 +408,58 @@ Use token menus distinguish **Token exchange**, **Trust configuration** and
 **Service users**, in that order. Only eligible groups appear. Trust destinations
 are labelled for OCI IAM Domains; service-user management has its own group.
 Handoffs still only fill the selected destination and never send automatically.
+
+
+## MVP request and review behavior
+
+Token submissions are guarded per flow. Repeated clicks do not dispatch a second
+request; Clear tokens and newer results invalidate older replies while retaining
+actual trace outcomes. Bearer API tests belong to the exact token used to send
+them. Replacing or refreshing that token clears the previous API response while
+keeping the URL and drawer preference.
+
+Manually entered Authorization Code client secrets are retained only in expiring
+relay memory. Before redirecting, the browser stores an opaque context reference,
+state and the required callback/PKCE settings, never the secret. Pending contexts
+expire after 15 minutes. A successful token request retains the bound credentials
+for refresh and explicit same-connection handoffs for up to 12 hours of inactivity.
+They cannot be retargeted to another token endpoint/client or recovered through a
+read API. Relay restart or expiry requires new sign-in. Saving a connection with
+temporary credentials requires explicit secret reentry; opaque references are not
+saved in profiles. Saved-profile sign-in without a typed override continues to use
+the encrypted profile. Old pending browser secrets are discarded on callback and
+require explicit reentry.
+
+Trust review separates **Full JSON request** (the authoritative payload),
+**Expected trust configuration JSON**, **Provider write response JSON · trust
+fields**, and **Saved trust JSON · read back**. The request remains unchanged
+after Apply. Provider IDs, metadata, defaults and unchanged settings make the
+saved representation different from a PATCH body. Successful writes are read
+back and compared with the reviewed fields. Mismatches or failed reads remain
+uncertain, include available observations, and never trigger automatic retries.
+Load trusts explicitly refreshes the editor snapshot.
+
+Generic JSON relay requests are limited to 256 KiB; token responses to 1 MiB.
+Oversized, malformed and incomplete requests fail clearly without dispatching.
+The application remains local and loopback-only. RPST/ID-JAG coexistence policy
+has not changed; the earlier live policy-removal issue remains unresolved.
+
+### JWT → OAuth access token
+
+Use **Token exchange → JWT → OAuth access token**. Obtain a source JWT through
+Playground or paste it directly; only Target supplies the exchange credentials.
+Set target scopes and, if needed, choose the standard JWT subject-token URN in
+advanced settings. OCI defaults to subject_token_type=jwt. The request asks for
+an OAuth access token, uses no workload key, and supports the normal Bearer GET
+API tester. Its runtime screen stays separate from UPST even though their User
+trust configuration is combined.
+
+
+## Interface readability
+
+The navy/blue theme uses system sans-serif UI text and monospace technical values,
+with larger hints and readable disabled fields. Forms stack according to available
+content width so sidebar layouts do not squeeze labels or controls. Long tables
+scroll inside their own panels. Status colors accompany text: blue for neutral
+activity, green for success, amber for warnings/uncertain outcomes and red for
+failures. Outcome colors do not imply token signature verification.

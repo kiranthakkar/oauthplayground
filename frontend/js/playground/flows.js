@@ -36,6 +36,8 @@ export function selectFlow(key) {
   state.flowByWorkspace[state.workspace] = key;
   switchConnectionContext(key === 'idjag' ? 'source' : ['jagaccess','upst','rpst','jwtoauth'].includes(key) ? 'target' : 'playground');
   renderWorkspace();
+  $('#sourceRoleHint').textContent=key==='idjag'?'Issues the input ID token and receives this ID-JAG issuance request.':'Optional when pasting a JWT. Used to obtain the source token via Playground.';
+  $('#targetRoleHint').textContent=key==='idjag'?'Used later to redeem the ID-JAG. Not contacted by this issuance request.':'Receives this exchange and supplies its client authentication.';
   renderConnectionApplicability();
   $$('[data-flow]').forEach(button => {
     const active = button.dataset.flow === state.flow;

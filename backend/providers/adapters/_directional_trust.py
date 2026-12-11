@@ -148,9 +148,8 @@ def prepare(adapter,environments,values,selections,mode,templates):
             desired.update({key:normalized[key] for key in mapping_fields if key in normalized})
             desired.setdefault("subjectClaimName","sub")
             managed.update(mapping_fields)
-            # Clean up the User value previously injected by this inbound editor.
-            # App/Resource values were not injected by it and remain unmanaged.
-            if (base or {}).get("subjectType")=="User":managed.add("subjectType")
+            # subjectType belongs to other capabilities sharing this record.
+            # Preserve its saved value or absence; legacy browser input is ignored.
         before=base if selected_id else None
         # Outbound preserves subject mapping; key changes are shared, explicit and reviewed.
         after=deepcopy(base or {})

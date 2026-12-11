@@ -203,9 +203,10 @@ TRUST_CONFIGURATION.md for verified sources, fields and endpoint behavior.
 
 Inbound ID-JAG does not expose, require or manage subjectType. Omit it from new
 inbound trust requests (including duplicate creation and legacy target paths),
-and remove the legacy subjectType=User previously added by this form on reviewed
-inbound edits. Other values (App/Resource) and absence remain unmanaged. Verify
-that reviewed cleanup was saved after PATCH. Accept but
+and preserve every saved subjectType value or its absence on inbound edits,
+including User required by shared OAuth/UPST trusts. Never infer deletion from a
+hidden field or attempt legacy subjectType cleanup. Keep read-back verification
+of preserved User values after PATCH. Accept but
 ignore legacy directional subjectType inputs. Keep subjectMappingAttribute
 validation and runtime OAuth/UPST/RPST subject-type behavior intact.
 
@@ -356,3 +357,28 @@ and the unrelated ID-JAG flag on this combined User form; preserve saved values.
 RPST remains separate with its own Resource settings and optional advanced controls.
 Token exchange retains separate jwtoauth and upst screens, requests, results and
 API testers. Trust edits remain reviewed; merging the UI sends no management writes.
+
+## MVP lifecycle and observed trust results
+
+The generic token executor deduplicates per-flow requests, disables the actual
+initiating action, and publishes only if that flow's result generation is still
+current. Clear/new results invalidate late completions without losing trace
+correlation. API tests bind to result identity and token value, including refresh
+rotation. Never let a refresh join an already pending grant request.
+
+Typed sign-in client secrets stay in backend/oauth/authorization_context.py's
+bounded relay memory. /api/authorization-context requires exact local Host/Origin,
+JSON and same-origin fetch metadata. Persist only opaque references/state and
+callback settings in pending browser state. Retained credentials expire after
+15 minutes pending or 12 hours inactive after success, and are strictly bound to
+the original connection. Page-memory references may support explicit handoffs;
+never save them in encrypted profiles or expose a secret-read API. Clear old
+plaintext pending secrets on callback. Missing/expired contexts require new sign-in.
+
+Trust Apply retains the original request/expected configuration and adds a
+separate credential-free writeResult with providerResponse, savedTrust when read,
+and verification state/fields. All create/update writes get a bounded read-back;
+report mismatches/read failures as unknown, retain available observations and
+never retry. Keep provider-assigned defaults/meta separate from reviewed changes.
+Generic JSON request bodies are capped at 256 KiB and token responses at 1 MiB.
+RPST coexistence and the unresolved live policy-removal behavior remain deferred.

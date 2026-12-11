@@ -40,7 +40,7 @@ export function renderAuthorizationOptions(adjustScopes = false) {
     ? 'The openid scope is included automatically. ID token and access token are expected.'
     : 'Enter your API scopes. Only an access-token card is shown; choose OIDC to request an ID token.';
   $('#authorizationPkceHint').textContent = pkce
-    ? 'Sends an S256 code challenge and a verifier. Client authentication stays independent.'
+    ? 'The authorization request carries an S256 challenge; the code exchange carries the verifier. Client authentication stays independent.'
     : 'No code challenge or verifier will be sent. Your provider may require PKCE.';
   $('#startAuthorization').textContent = protocol === 'oidc' ? 'Start OIDC sign-in →' : 'Start authorization →';
 }
@@ -53,6 +53,7 @@ export function normalizePendingAuthorization(saved) {
   const config = {...saved,flow:'authcode',
     protocol:saved.protocol === 'oauth' || saved.flow === 'threeleg' ? 'oauth' : 'oidc',
     pkce:typeof saved.pkce === 'boolean' ? saved.pkce : true};
+  if(config.clientSecret){config.secretReentryRequired=true;delete config.clientSecret;}
   if (!config.pkce) delete config.verifier;
   return config;
 }

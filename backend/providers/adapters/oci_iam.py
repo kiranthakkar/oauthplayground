@@ -7,7 +7,7 @@ from urllib.parse import quote
 from uuid import uuid5, NAMESPACE_URL
 from backend.providers import client
 from backend.providers.adapters import _oci_source as oci_source
-from backend.providers.adapters import _directional_trust, _trust_capabilities, _service_users
+from backend.providers.adapters import _directional_trust, _trust_capabilities, _service_users, _trust_results
 from backend.providers.errors import ProviderError
 from backend.shared.urls import https_url
 
@@ -58,7 +58,7 @@ def strings(value, label):
 class OciIamAdapter:
     descriptor = {"id":"oci-iam","label":"OCI IAM Domains","version":"1.0","contractVersion":1,
                   "serviceUsers":True,"credentialMethod":"bearer","sourceSigningKeyPath":"/admin/v1/SigningCert/jwk","operations":[{"id":"idjag-trust-pair","label":"ID-JAG source and target trusts",
-                  "description":"Choose a capability and one domain. Review shared changes before applying. No resources, scopes, clients or users are created.",
+                  "description":"Choose a capability and one domain. Review shared changes before applying. Trust operations do not create resources, scopes, clients or users. Service-user creation is a separate section.",
                   "fields":FORM_FIELDS,"directionalTrustForm":True,"singleDomainTrustForm":True,
                   "capabilityTrustForm":True,"capabilities":_trust_capabilities.CAPABILITIES},{"id":"service-user-create","label":"Create service user","fields":[]}]}
 
@@ -253,7 +253,6 @@ class OciIamAdapter:
             removed_optional = (oci_source.OPTIONAL_FIELDS-set(desired)) if role=="source" and "sourceCreation" in fields else set()
             if before:
                 changes = oci_source.patch_changes(before,desired)
-                if role=="target" and before.get("subjectType")=="User":changes.append({"op":"REMOVE","path":"subjectType"})
                 other_key = "publicCertificate" if key == "publicKeyEndpoint" else "publicKeyEndpoint"
                 for name in sorted(removed_optional | ({other_key} if before.get(other_key) else set())):
                     if name in before: changes.append({"op":"REMOVE","path":name})
@@ -264,7 +263,6 @@ class OciIamAdapter:
             path = "/admin/v1/IdentityPropagationTrusts" + ("/"+selected_id if selected_id else "")
             after = deepcopy(before or {})
             after.update(desired)
-            if role=="target" and before and before.get("subjectType")=="User":after.pop("subjectType",None)
             after.pop("publicCertificate" if key == "publicKeyEndpoint" else "publicKeyEndpoint", None)
             for name in removed_optional: after.pop(name,None)
             operations.append({"role":role,"domainUrl":env["domainUrl"],"trustId":selected_id,"method":method,"path":path,
@@ -290,46 +288,20 @@ class OciIamAdapter:
         if operation.get("kind")=="service-user-create":
             return _service_users.apply(env,operation,plan_id)
         if operation["method"] == "NONE":
-            return {"state":"unchanged","trustId":operation["trustId"]}
+            return {"state":"unchanged","trustId":operation["trustId"],
+                    "writeResult":{"savedTrust":trust_view(operation.get("before") or operation["after"]),
+                                   "verification":{"state":"not_required","fields":[]}}}
         headers = {"opc-retry-token":str(uuid5(NAMESPACE_URL,plan_id+operation["role"]))}
         if operation["etag"]:
             headers["If-Match"] = operation["etag"]
         result, _, request_id = client.request(env,operation["method"],operation["path"],operation["body"],headers=headers)
         if operation["method"]=="DELETE":
-            return {"state":"applied","trustId":operation["trustId"],"requestId":request_id}
-        if not result.get("id"):
-            raise ProviderError("Write returned no trust ID. Read current state before preparing another plan.",502,uncertain=True)
-        if operation.get("verifyFields") and operation["method"]=="PATCH":
-            try:
-                observed,_,_=client.request(env,"GET",operation["path"],query={"attributes":TRUST_ATTRIBUTES})
-                if observed.get("id")!=operation["trustId"] or not _trust_capabilities.matches(operation["after"],observed,operation["verifyFields"]):
-                    raise ProviderError("Saved trust does not match the reviewed changes.")
-            except ProviderError:
-                raise ProviderError("OCI accepted the PATCH, but saved trust verification failed. Load trusts and reconcile before preparing again; the write will not be retried automatically.",502,request_id=request_id,uncertain=True) from None
+            return {"state":"applied","trustId":operation["trustId"],"requestId":request_id,
+                    "writeResult":{"providerResponse":{},"verification":{"state":"not_applicable","fields":[]}}}
+        actual_id, observation = _trust_results.observe_write(env,operation,result,request_id,TRUST_ATTRIBUTES,trust_view)
         policy_patch=operation["method"]=="PATCH" and any(
-            (change.get("path")=="idJagClients" or change.get("path","").startswith("idJagClients[")) for change in operation["body"].get("Operations",[]))
-        if policy_patch:
-            if result["id"]!=operation["trustId"]:
-                raise ProviderError("PATCH returned a different trust ID. Read current state before preparing again.",502,
-                                    request_id=request_id,uncertain=True)
-            try:
-                observed,_,_=client.request(env,"GET",operation["path"],query={"attributes":"id,idJagClients"})
-            except ProviderError:
-                raise ProviderError("OCI accepted the PATCH, but saved-policy verification failed. Read trusts and reconcile before preparing again; the write will not be retried automatically.",
-                                    502,request_id=request_id,uncertain=True) from None
-            if observed.get("id")!=operation["trustId"] or not oci_source.policies_match(
-                    operation["after"].get("idJagClients",[]),observed.get("idJagClients",[])):
-                raise ProviderError("OCI accepted the PATCH, but the saved idJagClients policies do not match the reviewed changes. Read trusts and reconcile before preparing again; the write will not be retried automatically.",
-                                    502,request_id=request_id,uncertain=True)
-        client_patch=operation["method"]=="PATCH" and any(change.get("path","").startswith("oauthClients") for change in operation["body"].get("Operations",[]))
-        if client_patch and not operation.get("capability"):
-            try:
-                observed,_,_=client.request(env,"GET",operation["path"],query={"attributes":"id,oauthClients"})
-                if observed.get("id")!=operation["trustId"] or not _trust_capabilities.matches(operation["after"],observed,["oauthClients"]):
-                    raise ProviderError("Client list mismatch.")
-            except ProviderError:
-                raise ProviderError("OCI accepted the PATCH, but saved OAuth clients do not match review. Load trusts and reconcile; no automatic write retry.",502,request_id=request_id,uncertain=True) from None
-        return {"state":"applied","trustId":result["id"],"requestId":request_id,
+            change.get("path", "").split("[",1)[0]=="idJagClients" for change in operation["body"].get("Operations",[]))
+        return {"state":"applied","trustId":actual_id,"requestId":request_id,"writeResult":observation,
                 **({"policyVerification":"matched"} if policy_patch else {})}
 
 ADAPTER = OciIamAdapter()

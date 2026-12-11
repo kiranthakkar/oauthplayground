@@ -35,6 +35,37 @@ class CapabilityTests(unittest.TestCase):
         saved['idJagEnabled']=True;saved['idJagClients']=[{'idJagOauthClientIds':['idjag-client'],'inboundIdJagCrossDomainClientId':['source-client'],'futureSetting':'keep'}]
         self.edit['baseline']=trust_view(saved);self.payload['trustIds']={'source':'source-new'}
         return saved
+    def test_inbound_edit_preserves_shared_oauth_upst_configuration(self):
+        saved=self.existing()
+        saved.update(allowImpersonation=True,
+                     impersonationServiceUsers=[{'rule':'sub eq *','value':'existing-service-user'}],
+                     accountId='existing-account',clockSkewSeconds=60)
+        protected={key:copy.deepcopy(saved[key]) for key in (
+            'subjectType','oauthClients','clientClaimName','clientClaimValues',
+            'allowImpersonation','impersonationServiceUsers','accountId','clockSkewSeconds',
+            'subjectClaimName','subjectMappingAttribute','publicKeyEndpoint')}
+        inbound=edit('inbound');inbound['baseline']=trust_view(saved)
+        inbound['common'].update(name=saved['name'],issuer=saved['issuer'],
+                                 description='Update inbound client binding only',oauthClients=saved['oauthClients'])
+        inbound['inbound'].update(publicKeyEndpoint=saved['publicKeyEndpoint'],
+                                  subjectClaimName=saved['subjectClaimName'],subjectMappingAttribute=saved['subjectMappingAttribute'],
+                                  subjectType='must-not-replace-saved-type')
+        inbound['rows']=[{'idJagOauthClientIds':['idjag-client'],
+                          'inboundIdJagCrossDomainClientId':['updated-source-client'],
+                          'outboundIdJagPermittedScopes':[],'outboundIdJagPermittedResources':[]}]
+        inbound['indices']=[0]
+        self.payload['fields']={'trustEdits':{'source':inbound}}
+        plan=self.prepare();operation=plan['operations'][0]
+        self.assertEqual(operation['after']['subjectType'],'User')
+        self.assertTrue(all(change['path']!='subjectType' for change in operation['body']['Operations']))
+        self.assertIn('jwt-oauth',capabilities.classify(operation['after']))
+        self.assertEqual(self.apply(plan)['state'],'complete')
+        for key,value in protected.items():
+            with self.subTest(key=key):self.assertEqual(saved[key],value)
+        self.assertEqual(saved['idJagClients'][0]['inboundIdJagCrossDomainClientId'],['updated-source-client'])
+        self.assertEqual(saved['idJagClients'][0]['futureSetting'],'keep')
+        self.assertIn('jwt-oauth',capabilities.classify(saved))
+
     def test_all_capabilities_described_without_exposing_provider_credentials(self):
         descriptor=self.service.descriptors()[0]
         self.assertEqual(len(descriptor['operations'][0]['capabilities']),4)

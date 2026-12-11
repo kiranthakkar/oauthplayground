@@ -1,5 +1,5 @@
 import {renderOciApiTester,clearOciApiTest} from './oci-api-tester.js';
-import {$, setStatus} from '../dom.js';
+import {$, setStatus, setTone} from '../dom.js';
 import {OCI_CAPABILITIES} from '../providers/trust-capabilities.js';
 import {state} from '../state.js';
 import {authorizationProtocol, authorizationPkce} from '../playground/authorization-options.js';
@@ -8,6 +8,10 @@ import {redact} from '../security/redaction.js';
 
 export let latestTokenResult = null;
 export const tokenResultsByFlow = {};
+const resultGenerations=new Map(),pendingTokenFlows=new Set();
+export function setTokenPending(flow,pending){if(pending)pendingTokenFlows.add(flow);else pendingTokenFlows.delete(flow);if(state.flow===flow)renderTokenResult();}
+export const tokenResultGeneration=flow=>resultGenerations.get(flow)||0;
+const advanceGeneration=flow=>resultGenerations.set(flow,tokenResultGeneration(flow)+1);
 let onTrustSetupHandoff = () => {};
 export function bindTrustSetupHandoff(action) { onTrustSetupHandoff=action; }
 export function clientCredentialsHandoffResult() {
@@ -127,6 +131,7 @@ function closeTokenUseMenus(panel) {
   for (const id of ['idTokenHandoff','accessTokenHandoff']) panel.querySelector('#'+id).open=false;
 }
 export function clearTokenResult() {
+  advanceGeneration(state.flow);
   onClearTokens(state.flow);
   delete tokenResultsByFlow[state.flow];
   clearApiTest(state.flow);
@@ -184,6 +189,7 @@ export function renderTokenResult() {
   const layout = {...tokenResponseLayout[state.flow]};
   if (state.flow === 'authcode') layout.showIdToken = latestTokenResult.protocol === 'oidc';
   panel.querySelector('#tokenResultStatus').textContent = `HTTP ${status}` + (state.flow === 'authcode' ? (latestTokenResult.refreshed ? ' · Refresh response · Original authorization: ' : ' · Last request: ') + (latestTokenResult.protocol === 'oidc' ? 'OpenID Connect' : 'OAuth 2.0') + ' · PKCE ' + (latestTokenResult.pkce ? 'on (S256)' : 'off') : '');
+  setTone(panel.querySelector('#tokenResultStatus'),body.error?'error':status);
   if (state.flow === 'device') layout.showIdToken = Boolean(body.id_token);
   if (latestTokenResult.refreshed) layout.tokenLabel = 'Access token';
   renderRefreshToken(panel, latestTokenResult);
@@ -203,6 +209,7 @@ export function renderTokenResult() {
   if (!hasTokens) error.textContent = JSON.stringify(redact(body), null, 2);
 }
 export function showTokenResult(status, body, resultFlow = state.flow, context = {}) {
+  advanceGeneration(resultFlow);
   tokenResultsByFlow[resultFlow] = {status,body,flow:resultFlow,connection:context.connection,traceFlowId:context.traceFlowId,...(resultFlow === 'authcode' ? {protocol:context.protocol || authorizationProtocol(),pkce:typeof context.pkce === 'boolean' ? context.pkce : authorizationPkce()} : {})};
   if (resultFlow === state.flow) renderTokenResult();
 }
@@ -220,12 +227,13 @@ function renderRefreshToken(panel, result) {
     ? 'Refresh uses the original connection: ' + connection.clientId + ' · ' + connection.tokenEndpoint + '. Changing the connection editor does not change this token’s destination.'
     : 'Start a new token request to associate this refresh token with its issuing connection.';
   const button = panel.querySelector('#refreshAccessToken');
-  button.disabled = Boolean(!available || !connection || result.refreshPending || result.refreshInvalid);
+  button.disabled = Boolean(!available || !connection || pendingTokenFlows.has(result.flow) || result.refreshPending || result.refreshInvalid);
   button.textContent = result.refreshPending ? 'Refreshing…' : 'Refresh access token';
   panel.querySelector('#refreshTokenStatus').textContent = result.refreshPending ? 'Request in progress.'
     : result.refreshInvalid ? 'Refresh token rejected. Start a new authorization to obtain another.'
     : result.refreshed ? (result.refreshRetained ? 'Access token refreshed. The provider returned no replacement refresh token; the existing one is retained.' : 'Access token refreshed. The replacement refresh token is now used.')
     : 'Manual refresh only. Tokens are kept in page memory and removed by Clear tokens or a page reload.';
+  setTone(panel.querySelector('#refreshTokenStatus'),result.refreshError?'error':result.refreshed?'success':'neutral');
   const error = panel.querySelector('#refreshTokenError');
   error.hidden = !result.refreshError;
   error.textContent = result.refreshError ? JSON.stringify(redact(result.refreshError),null,2) : '';

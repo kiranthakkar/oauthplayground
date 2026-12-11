@@ -268,3 +268,7 @@ The active OCI UI has one domain session selector and four explicit Playground t
 - `frontend/js/jwt-oauth.js`: Target-bound JWT-to-OAuth exchange, Source/Playground handoffs, local decode and stale-response guards; reuses Bearer API testing.
 - `backend/oauth/jwt_oauth.py`: fixed access-token exchange parameters, JWT/type/scope validation; no workload keys or trust mutations.
 - `tests/test_jwt_oauth.py`: synthetic exchange, authentication, validation, trace and asset-boundary checks.
+
+- `backend/oauth/authorization_context.py`: bounded expiring relay-memory credentials for sign-in, refresh and explicitly handed-off requests bound to the original connection; browser references contain no secret.
+- `backend/providers/adapters/_trust_results.py`: separates reviewed trust requests from provider responses and saved read-back projections; verifies reviewed fields and retains uncertain outcomes.
+- `tests/test_authorization_context.py`, `tests/test_relay_limits.py`, `tests/test_trust_results.py`: synthetic credential lifecycle, local-origin, size-limit and review/response/read-back consistency regressions.

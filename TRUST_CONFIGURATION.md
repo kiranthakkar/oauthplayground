@@ -53,8 +53,9 @@ these documented settings rather than silently enabling them. ID-JAG settings
 never substitute for impersonation configuration. A runtime capability form cannot safely
 change an existing shared User/Resource subject type; preparation rejects those conflicts before a write. Inbound
 ID-JAG does not manage subjectType: new inbound trusts (including duplicates) omit
-it. A reviewed inbound edit removes the legacy subjectType=User that this editor
-previously injected; unrelated App/Resource values and absence remain untouched. User mapping through
+it. Inbound edits preserve every existing subjectType value or its absence,
+including User used by shared OAuth/UPST trusts; legacy browser inputs are ignored.
+The actual PATCH and authoritative preview never modify that field. User mapping through
 subjectMappingAttribute remains required.
 
 Each provider/origin session holds independent capability drafts, filters and
@@ -182,3 +183,15 @@ RPST uses the documented claimValidations controls. The generic-schema fields
 clientClaimName and clientClaimValues are not exposed or added to new RPST trusts,
 including duplicates. Editing an existing RPST trust leaves any previously saved
 client-claim restrictions untouched. OAuth/UPST continue to expose the pair.
+
+
+## Reviewed and observed JSON
+
+The authoritative request body and expected configuration are immutable plan
+inputs. Apply adds a separate writeResult containing the projected provider
+response, saved trust read back from the same retained ID, and verification
+state/field names. A PATCH document is an operation list, not the full saved
+resource. IDs, metadata, defaults and unchanged settings can appear only in the
+saved representation. Every create/update is read back; ignored changes or a
+failed read are uncertain and retain available observations without retrying.
+The editor remains on its loaded snapshot until an explicit Load trusts.

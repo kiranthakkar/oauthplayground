@@ -1,5 +1,5 @@
 // Per-flow resource calls. Token state is supplied by application wiring.
-import {$, setStatus} from '../dom.js';
+import {$, setStatus, setTone} from '../dom.js';
 import {state} from '../state.js';
 import {postJson} from '../api.js';
 import {beginExchangeTrace, finishExchangeTrace} from './trace.js';
@@ -7,7 +7,11 @@ import {beginExchangeTrace, finishExchangeTrace} from './trace.js';
 export const apiTestsByFlow = {};
 let getTokenResult = () => null;
 export function bindApiTester(getResult) { getTokenResult = getResult; }
-function apiState(flow) { return apiTestsByFlow[flow] ||= {url:'',open:false,pending:false}; }
+function apiState(flow,result) {
+  let current=apiTestsByFlow[flow] ||= {url:'',open:false,pending:false};
+  if(result&&(current.owner!==result||current.token!==result.body.access_token)){current={url:current.url,open:current.open,pending:false,owner:result,token:result.body.access_token};apiTestsByFlow[flow]=current;}
+  return current;
+}
 function usableAccessToken(result) {
   return Boolean(result && !['upst','rpst'].includes(result.flow) && typeof result.body.access_token === 'string' && result.body.access_token
     && (result.flow !== 'idjag' || result.refreshed)
@@ -48,7 +52,7 @@ function apiPanel() {
 export function clearApiTest(flow) {
   delete apiTestsByFlow[flow];
   const panel = $('#apiTester');
-  if (!panel) return;
+  if (!panel||state.flow!==flow) return;
   for (const id of ['apiTestUrl','apiTestStatus','apiTestError','apiTestResponseStatus','apiTestResponseUrl','apiTestHeaders','apiTestBody']) {
     panel.querySelector('#' + id).textContent = '';
     if (id === 'apiTestUrl') panel.querySelector('#' + id).value = '';
@@ -62,7 +66,7 @@ export function renderApiTester(result) {
   }
   panel = apiPanel();
   panel.hidden = false;
-  const current = apiState(result.flow);
+  const current = apiState(result.flow,result);
   panel.querySelector('#apiTestDrawer').open = current.open;
   panel.querySelector('#apiTestUrl').value = current.url;
   const button = panel.querySelector('#sendApiTest');
@@ -75,13 +79,14 @@ export function renderApiTester(result) {
   if (current.response) {
     const response = current.response;
     panel.querySelector('#apiTestResponseStatus').textContent = 'HTTP ' + response.status + ' · ' + response.durationMs + ' ms' + (response.truncated ? ' · Response truncated' : '');
+    setTone(panel.querySelector('#apiTestResponseStatus'),response.status);
     panel.querySelector('#apiTestResponseUrl').textContent = 'GET ' + current.responseUrl;
     panel.querySelector('#apiTestHeaders').textContent = JSON.stringify(response.headers,null,2);
     panel.querySelector('#apiTestBody').textContent = response.bodyFormat === 'json' ? JSON.stringify(response.body,null,2) : String(response.body ?? '');
   }
 }
 export async function sendApiTest() {
-  const flow = state.flow, result = getTokenResult(flow), current = apiState(flow);
+  const flow = state.flow, result = getTokenResult(flow), current = apiState(flow,result);
   if (state.workspace === 'configure' || !usableAccessToken(result) || current.pending) return;
   const url = current.url.trim();
   current.error = '';
@@ -98,6 +103,7 @@ export async function sendApiTest() {
   renderApiTester(result);
   const id = crypto.randomUUID(), started = performance.now();
   const payload = {url,accessToken:result.body.access_token};
+  const ownsResult=()=>apiTestsByFlow[flow]===current&&getTokenResult(flow)===result&&result.body.access_token===payload.accessToken;
   const groupId = beginExchangeTrace({id,flow,operation:'api',endpoint:url,url:'/api/test-api',body:payload,parentId:result.traceFlowId,protocol:result.protocol,pkce:result.pkce});
   result.traceFlowId = groupId;
   setStatus('Calling API');
@@ -109,18 +115,18 @@ export async function sendApiTest() {
     if (envelope?.playgroundTrace?.version !== 1 || envelope.playgroundTrace.id !== id || envelope.result?.status !== response.status) throw Error('The relay API trace did not match this request.');
     const body = envelope.result.body;
     finishExchangeTrace(id,{status:response.status,body,provider:envelope.playgroundTrace.provider,durationMs:performance.now()-started});
-    if (apiTestsByFlow[flow] !== current) return;
+    if (!ownsResult()) return;
     if (!response.ok) current.error = body.error || 'The local relay could not complete the API request.';
     else {
       current.response = body;
       // The returned request URL has already had sensitive query values redacted.
       current.responseUrl = envelope.playgroundTrace.provider?.request?.url || 'API request';
     }
-    setStatus(response.ok ? 'API response received' : 'API request failed');
+    if(state.flow===flow&&state.workspace!=='configure')setStatus(response.ok ? 'API response received' : 'API request failed',response.ok?body.status:'error');
   } catch (error) {
     finishExchangeTrace(id,{status:relayStatus,error:error.message,durationMs:performance.now()-started});
-    if (apiTestsByFlow[flow] === current) current.error = error.message;
-    setStatus('API request failed');
+    if (ownsResult()) current.error = error.message;
+    if(ownsResult()&&state.flow===flow)setStatus('API request failed','error');
   } finally {
     current.pending = false;
     renderApiTester(state.workspace === 'configure' ? null : getTokenResult(state.flow));

@@ -43,7 +43,7 @@ function finish(session, message, response) {
   session.config = null;
   if (response) showTokenResult(response.status,response.body,'device',response.context);
   renderDeviceAuthorization();
-  if (state.flow === 'device' && state.workspace === 'playground') setStatus(message === 'Device authorization complete.' ? 'Device authorized' : 'Device flow stopped');
+  if (state.flow === 'device' && state.workspace === 'playground') setStatus(message === 'Device authorization complete.' ? 'Device authorized' : 'Device flow stopped',message==='Device authorization complete.'?'success':response?'error':'warning');
 }
 export function stopDeviceAuthorization() {
   if (deviceSession?.active) finish(deviceSession,'Polling stopped. Request a new device code to restart.');

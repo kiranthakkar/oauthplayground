@@ -9,6 +9,8 @@ from backend.shared.urls import https_url
 
 def build_token_request(path, payload, config):
     endpoint = https_url(config.get("tokenEndpoint"), "Token endpoint")
+    if path == "/api/token" and not isinstance(payload.get("params", {}), dict):
+        raise ValueError("Token parameters must be a JSON object.")
     params = dict(payload.get("params", {})) if path == "/api/token" else exchange_parameters(path, payload)
     headers = {"Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded"}
     apply_client_auth(config, params, headers)

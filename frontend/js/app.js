@@ -46,7 +46,7 @@ export function bindControls() {
     const error = connectionError();
     if (error) return reportError(error);
     const config = fields();
-    requestToken(config,{grant_type:'client_credentials',scope:config.scopes});
+    return requestToken(config,{grant_type:'client_credentials',scope:config.scopes});
   };
   $('#showBrowserRelay').onchange = () => renderTrace();
   $('#showSecrets').onchange = () => { renderTrace(); renderTokenResult(); };

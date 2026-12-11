@@ -44,7 +44,7 @@ export async function exchangeJwtOauth(){
   pending=true;$('#exchangeJwtOauth').disabled=true;
   try{
     const response=await requestToken(config,{},'/api/jwt-to-oauth',{subjectToken,subjectTokenType,...(scope?{scope}:{})},{publish:false});
-    if(revision!==version)return;
+    if(revision!==version||response.cancelled)return;
     clearApiTest(flow);showTokenResult(response.status,response.body,flow,response.context);
     if(response.ok&&!(typeof response.body.access_token==='string'&&response.body.access_token))error('The target response did not contain an access token. Inspect the response and trace.');
   }finally{pending=false;$('#exchangeJwtOauth').disabled=false;}

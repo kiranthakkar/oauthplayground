@@ -8,6 +8,7 @@ from agentsafe import AgentSafeError
 from backend.connections.service import ProfileService
 from backend.connections.storage import ProfileStore
 from backend.http.routes import PUBLIC_ASSETS
+from backend.oauth.authorization_context import CONTEXTS
 from backend.oauth.discovery import discover_provider
 from backend.oauth.grants import build_token_request
 from backend.oauth.device import build_device_authorization_request
@@ -18,6 +19,15 @@ from backend.http.provider_routes import handle as handle_provider
 from backend.shared.errors import SecretStoreNotInitialized
 from backend.shared.transport import send_token_request
 from backend.shared.tracing import TokenTrace
+
+
+class RequestBodyError(Exception):
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status
+
+
+MAX_BODY_BYTES = 256 * 1024
 
 
 class PlaygroundHandler(BaseHTTPRequestHandler):
@@ -38,7 +48,39 @@ class PlaygroundHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def read_body(self):
-        return json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            raise RequestBodyError("Invalid request length.") from None
+        if self.headers.get("Transfer-Encoding") or length <= 0:
+            raise RequestBodyError("A nonempty JSON request with Content-Length is required.")
+        if length > MAX_BODY_BYTES:
+            raise RequestBodyError("Request exceeds the 256 KiB limit.", 413)
+        try:
+            self.connection.settimeout(30)
+            raw = self.rfile.read(length)
+            if len(raw) != length:
+                raise RequestBodyError("Incomplete JSON request.")
+            payload = json.loads(raw)
+        except (ValueError, UnicodeDecodeError):
+            raise RequestBodyError("Invalid JSON request.") from None
+        except OSError:
+            raise RequestBodyError("Request body could not be read before the timeout.", 408) from None
+        if not isinstance(payload, dict):
+            raise RequestBodyError("A JSON object is required.")
+        return payload
+
+    def require_local_origin(self):
+        host = self.headers.get("Host", "")
+        try:
+            url = urlsplit("http://"+host)
+            valid = url.hostname in ("127.0.0.1", "localhost") and url.port == self.server.server_port and url.netloc == host
+        except ValueError:
+            valid = False
+        if (not valid or self.headers.get("Origin") != "http://"+host
+                or self.headers.get("Sec-Fetch-Site") not in (None, "same-origin")
+                or self.headers.get_content_type() != "application/json"):
+            raise RequestBodyError("Authorization context requires the app's exact local JSON origin.", 403)
 
     def make_profile_store(self):
         """Override in isolated tests; real requests use the project-local store."""
@@ -91,6 +133,26 @@ class PlaygroundHandler(BaseHTTPRequestHandler):
         return self.serve_asset()
 
     def do_POST(self):
+        try:
+            return self.handle_post()
+        except RequestBodyError as error:
+            self.close_connection = True
+            trace = TokenTrace(self.headers.get("X-Playground-Execution")) if self.headers.get("X-Playground-Trace") == "1" else None
+            if trace:
+                trace.local_failure("request_body")
+            return self.send_token_result(error.status, {"error":str(error)}, trace)
+
+    def handle_post(self):
+        if self.path == "/api/authorization-context":
+            self.require_local_origin()
+            try:
+                payload = self.read_body()
+                config = CONTEXTS.resolve({**payload,"params":{"grant_type":"authorization_code"}}) if payload.get("authorizationContextId") else self.profiles.resolve_connection(payload)
+                return self.send_json(200, CONTEXTS.create(config, payload.get("state")))
+            except ValueError as error:
+                return self.send_json(400, {"error":str(error)})
+            except (AgentSafeError, SecretStoreNotInitialized):
+                return self.send_json(400, {"error":"Could not retain authorization credentials. Check encrypted profile storage and try again."})
         if self.path.startswith("/api/providers/"):
             return handle_provider(self)
         if self.path in ("/api/test-api", "/api/test-oci-api"):
@@ -125,11 +187,17 @@ class PlaygroundHandler(BaseHTTPRequestHandler):
             payload = self.read_body()
             if not isinstance(payload, dict):
                 raise ValueError("A JSON object is required.")
-            config = self.profiles.resolve_connection(payload, device=self.path == "/api/device-authorization")
+            if payload.get("authorizationContextId"):
+                self.require_local_origin()
+                config = CONTEXTS.resolve(payload,self.path)
+            else:
+                config = self.profiles.resolve_connection(payload, device=self.path == "/api/device-authorization")
             if trace:
                 trace.protect(config.get("clientSecret"))
             request = build_device_authorization_request(payload, config) if self.path == "/api/device-authorization" else build_token_request(self.path, payload, config)
             status, result = send_token_request(request, trace, config.get("clientAuth", "basic"))
+            if 200 <= status < 300 and isinstance(result, dict) and result.get("access_token"):
+                CONTEXTS.activate(payload.get("authorizationContextId"))
             self.send_token_result(status, result, trace)
         except SecretStoreNotInitialized as error:
             if trace:
