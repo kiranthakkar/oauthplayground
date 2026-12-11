@@ -324,3 +324,9 @@ for explicitly allowlisted JWT/OAuth/OCI type labels. Preserve known scalar valu
 in backend observations and frontend persisted/copied traces. Unknown values,
 arrays, actual tokens, credentials and Authorization stay redacted; explicitly
 protected credential values still take precedence over the public label exception.
+
+RPST does not expose clientClaimName/clientClaimValues. Omit them from new RPST
+POST bodies, including duplicates, while keeping claimValidations. RPST edits
+must not modify or remove previously saved client-claim restrictions merely because
+they are absent from the form. OAuth/UPST retain their paired client-claim controls
+and existing validation/request behavior.

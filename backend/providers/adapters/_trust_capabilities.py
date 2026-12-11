@@ -112,18 +112,20 @@ def prepare(adapter,environments,values,selections,mode,templates):
     if resource and "idjag-inbound" in classify(base or {}):raise ProviderError("RPST Resource mapping conflicts with this trust's inbound ID-JAG User mapping.")
     desired={"schemas":[source.SCHEMA],"name":name,"issuer":issuer,"type":"JWT","active":common["active"],"subjectType":subject_type}
     description=directional.bounded(common["description"],"description")
-    managed={"name","issuer","active","type","description","oauthClients","allowImpersonation","clientClaimName","clientClaimValues","accountId","clockSkewSeconds","subjectType"}
+    managed={"name","issuer","active","type","description","oauthClients","allowImpersonation","accountId","clockSkewSeconds","subjectType"}
     if description:desired["description"]=description
     desired["oauthClients"]=list_value(settings["oauthClients"],"oauthClients",clients=True,optional=resource)
     if not resource and not desired["oauthClients"]:raise ProviderError("Enter at least one allowed OAuth client.")
-    for key in ("clientClaimName","accountId"):
+    if not resource:managed.update({"clientClaimName","clientClaimValues"})
+    for key in (("accountId",) if resource else ("clientClaimName","accountId")):
         value=directional.bounded(settings[key],key)
         if value:desired[key]=value
-    raw_claims=settings["clientClaimValues"]
-    if not isinstance(raw_claims,list) or len(raw_claims)>100:raise ProviderError("Invalid clientClaimValues.")
-    claim_values=list(dict.fromkeys(directional.bounded(value,"clientClaimValues",True) for value in raw_claims))
-    if bool(desired.get("clientClaimName"))!=bool(claim_values):raise ProviderError("Configure clientClaimName and clientClaimValues together.")
-    if claim_values:desired["clientClaimValues"]=claim_values
+    if not resource:
+        raw_claims=settings["clientClaimValues"]
+        if not isinstance(raw_claims,list) or len(raw_claims)>100:raise ProviderError("Invalid clientClaimValues.")
+        claim_values=list(dict.fromkeys(directional.bounded(value,"clientClaimValues",True) for value in raw_claims))
+        if bool(desired.get("clientClaimName"))!=bool(claim_values):raise ProviderError("Configure clientClaimName and clientClaimValues together.")
+        if claim_values:desired["clientClaimValues"]=claim_values
     skew=settings["clockSkewSeconds"]
     if skew not in (None,""):
         if type(skew) is not int or not 0<=skew<=300:raise ProviderError("clockSkewSeconds must be an integer from 0 to 300.")
@@ -136,7 +138,8 @@ def prepare(adapter,environments,values,selections,mode,templates):
         managed.update(key_fields);desired.update({k:norm[k] for k in key_fields if k in norm})
     elif not any(base.get(k) for k in key_fields):raise ProviderError("Configure a verification key.")
     desired["allowImpersonation"]=settings["allowImpersonation"]
-    array_keys={"oauthClients":None,"clientClaimValues":None}
+    array_keys={"oauthClients":None}
+    if not resource:array_keys["clientClaimValues"]=None
     if resource:
         managed.update({"impersonatingResource","claimValidations","claimPropagations"})
         if not settings["allowImpersonation"]:raise ProviderError("The documented RPST workflow requires explicitly enabling resource impersonation and specifying impersonatingResource.")
@@ -158,6 +161,9 @@ def prepare(adapter,environments,values,selections,mode,templates):
         array_keys["impersonationServiceUsers"]=("rule","value")
     before=base if selected_id else None;after=deepcopy(base or {});after.update(desired)
     for key in managed-set(desired):after.pop(key,None)
+    if resource and before is None:
+        # New trusts, including duplicates, omit unsupported RPST client-claim controls.
+        for key in ("clientClaimName","clientClaimValues"):after.pop(key,None)
     if before:
         scalar={key:value for key,value in desired.items() if key not in array_keys}
         changes=source.patch_changes(before,scalar)

@@ -76,10 +76,36 @@ class CapabilityTests(unittest.TestCase):
         plan=self.prepare();body=plan['operations'][0]['body']
         self.assertEqual(body['subjectType'],'Resource');self.assertTrue(body['allowImpersonation'])
         self.assertEqual(body['impersonatingResource'],'githubactions')
-        for key in ('subjectClaimName','subjectMappingAttribute','impersonationServiceUsers','idJagClients','idJagEnabled'):
+        for key in ('subjectClaimName','subjectMappingAttribute','impersonationServiceUsers','idJagClients','idJagEnabled','clientClaimName','clientClaimValues'):
             self.assertNotIn(key,body)
         self.assertTrue(all(request.get_method()=='GET' for request in self.api.requests))
         self.assertEqual(self.apply(plan)['state'],'complete')
+
+    def test_rpst_edit_preserves_existing_client_claim_restrictions_without_managing_them(self):
+        self.edit['capability']='jwt-rpst';self.edit['settings'].update(allowImpersonation=True,impersonatingResource='workload')
+        self.assertEqual(self.apply(self.prepare())['state'],'complete')
+        saved=self.api.trusts['source']['source-new'];saved.update(clientClaimName='aud',clientClaimValues=['existing-audience'])
+        self.edit['baseline']=trust_view(saved);self.payload['trustIds']={'source':'source-new'}
+        self.edit['common']['description']='RPST edit';self.edit['settings'].update(clientClaimName='ignored',clientClaimValues=['ignored'])
+        plan=self.prepare()
+        self.assertFalse(any(op.get('path','').startswith(('clientClaimName','clientClaimValues')) for op in plan['operations'][0]['body']['Operations']))
+        self.assertEqual(self.apply(plan)['state'],'complete');self.assertEqual(saved['clientClaimName'],'aud');self.assertEqual(saved['clientClaimValues'],['existing-audience'])
+
+    def test_rpst_duplicate_omits_template_client_claim_fields(self):
+        self.edit['capability']='jwt-rpst';self.edit['settings'].update(allowImpersonation=True,impersonatingResource='workload')
+        self.apply(self.prepare());saved=self.api.trusts['source']['source-new'];saved.update(clientClaimName='aud',clientClaimValues=['old'])
+        self.edit['baseline']=trust_view(saved);self.edit['common'].update(name='RPST duplicate',active=False)
+        self.payload['templateIds']={'source':'source-new'}
+        body=self.prepare()['operations'][0]['body']
+        self.assertNotIn('clientClaimName',body);self.assertNotIn('clientClaimValues',body)
+        self.assertEqual(body['subjectType'],'Resource');self.assertEqual(saved['clientClaimName'],'aud')
+
+    def test_oauth_and_upst_keep_client_claim_configuration(self):
+        for capability in ('jwt-oauth','jwt-upst'):
+            with self.subTest(capability=capability):
+                self.edit['capability']=capability
+                body=self.prepare()['operations'][0]['body']
+                self.assertEqual(body['clientClaimName'],'aud');self.assertEqual(body['clientClaimValues'],['partner audience'])
 
     def test_shared_idjag_unknown_settings_and_other_clients_survive_edit(self):
         saved=self.existing();policies=copy.deepcopy(saved['idJagClients'])

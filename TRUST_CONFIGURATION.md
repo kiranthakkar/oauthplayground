@@ -33,7 +33,7 @@ sources are preserved when unchanged. ID-JAG POSTs omit allowImpersonation.
 | ID-JAG outbound | idJagEnabled; idJagClients entries with issuing client IDs, outboundIdJagPermittedScopes and outboundIdJagPermittedResources; schema verification key | Description; top-level oauthClients; optional outboundIdJagAud where supported by the domain schema |
 | JWT → OAuth access token | oauthClients; key; User subject type; user mapping when not impersonating; service-user rules when impersonating | subjectClaimName (defaults to sub at the provider); clientClaimName + clientClaimValues; accountId; clockSkewSeconds |
 | JWT → UPST | Same user-trust configuration as OAuth, including conditional impersonation rules | subjectClaimName; clientClaimName + clientClaimValues |
-| JWT → RPST | Resource subject type; explicit allowImpersonation=true and impersonatingResource for the documented impersonation workflow; key | oauthClients (may be omitted for IPST authentication); client claim restriction; at most 5 claimValidations and 3 ext_ claimPropagations; accountId; clock skew |
+| JWT → RPST | Resource subject type; explicit allowImpersonation=true and impersonatingResource for the documented impersonation workflow; key | oauthClients (may be omitted for IPST authentication); at most 5 claimValidations and 3 ext_ claimPropagations; accountId; clock skew |
 
 Runtime subjectType is displayed as a fixed value, not a disabled dropdown.
 The UPST form hides the unrelated ID-JAG-enabled indicator without changing its
@@ -178,3 +178,8 @@ Runtime JWT → RPST uses the Target OAuth client, res_type from the request or 
 optional rpst_exp, and its own browser key/result/API-test state. Configuring a
 trust does not grant OCI resource permissions: the target tenancy's IAM policies
 must authorize the resulting resource principal separately.
+
+RPST uses the documented claimValidations controls. The generic-schema fields
+clientClaimName and clientClaimValues are not exposed or added to new RPST trusts,
+including duplicates. Editing an existing RPST trust leaves any previously saved
+client-claim restrictions untouched. OAuth/UPST continue to expose the pair.

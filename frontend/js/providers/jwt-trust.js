@@ -22,9 +22,11 @@ export function renderJwtFields(draft,viewing,changed){
   }
   input('allowImpersonation',resource?'allowImpersonation — resource impersonation (required for RPST)':'allowImpersonation — service-user impersonation',{check:true});
   if(resource)input('impersonatingResource','impersonatingResource *',{hint:'Resource subtype, e.g. githubactions or k8sworkload. Must exactly match res_type in the exchange request or source JWT; not a resource OCID.'});
-  const claims=node('div');claims.id='jwtTrustClientClaims';claims.className='fields full jwt-client-claims';container.append(claims);
-  input('clientClaimName','clientClaimName (optional)',{parent:claims,hint:'JWT claim identifying the calling application, e.g. aud or appid.'});
-  input('clientClaimValues','clientClaimValues (optional)',{parent:claims,area:true,hint:'Allowed values, one per line. Configure together with clientClaimName.'});
+  if(!resource){
+    const claims=node('div');claims.id='jwtTrustClientClaims';claims.className='fields full jwt-client-claims';container.append(claims);
+    input('clientClaimName','clientClaimName (optional)',{parent:claims,hint:'JWT claim identifying the calling application, e.g. aud or appid.'});
+    input('clientClaimValues','clientClaimValues (optional)',{parent:claims,area:true,hint:'Allowed values, one per line. Configure together with clientClaimName.'});
+  }
   if(resource)input('claimPropagations','claimPropagations (optional)',{area:true,hint:'At most 3 ext_ claim names carried into RPST.'});
   function rows(key,keys,limit,title){
     const section=node('section');section.id='jwtTrustRules_'+key;section.className='full trust-rule-section';
