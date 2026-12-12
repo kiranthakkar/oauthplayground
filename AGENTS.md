@@ -131,7 +131,7 @@ For AgentSafe bootstrap changes, verify a missing store is created in a disposab
 - The active UI supports single-domain inbound/outbound ID-JAG setup, trust reads, preparation and reviewed application. Paired/standalone request contracts remain internal compatibility paths. Do not imply arbitrary provider management or resource creation exists.
 - Administrative POSTs require exact loopback Host/Origin, application/json and the local CSRF header. Keep this boundary independent of existing protocol routes and never add permissive CORS.
 - Preparation performs reads only and retains authoritative operations/version snapshots in an expiring memory-only server plan. Apply accepts its ID and explicit domain-bound bearer credentials, never browser-supplied operations. Bind the selected origins and setup mode to review; never retain bearer tokens in plans.
-- Before the first write, recheck selected trust/template snapshots. Source outbound scope/resource allow-lists are independent of Target catalog contents in every mode; do not validate them against that catalog. Review discloses independent Target scope enforcement. Target-only inbound policy needs no outbound scope/resource values. Use narrow SCIM PATCH with If-Match when available. Preserve unrelated settings and clients; reject ambiguous/shared entries and conflicting active issuer trusts.
+- Before the first write, recheck selected trust/template snapshots. Source outbound scope/resource allow-lists are independent of Target catalog contents in every mode; do not validate them against that catalog. Review discloses independent Target scope enforcement. Target-only inbound policy needs no outbound scope/resource values. Use reviewed full-resource PUT for ID-JAG updates and narrow SCIM PATCH for runtime-capability updates, with If-Match when available. Preserve unrelated settings and clients; reject ambiguous/shared entries and conflicting active issuer trusts.
 - Do not create runtime clients, users, resources or scopes. Do not enable impersonation or silently repurpose an unrelated trust. Source outbound and target inbound client-ID lists have different roles.
 - Acknowledgement gates Apply in the UI. Any edited configuration invalidates review. Keep late reads/preparations from overwriting newer inputs; suppress duplicate apply clicks and retain separate outcomes.
 - There is no cross-domain transaction or automatic rollback. Cache completed apply results, stop after a failed/unknown write, and require read/reprepare for reconciliation. Never automatically retry uncertain writes.
@@ -172,9 +172,19 @@ Reviewed trust deletion: select a loaded trust in read-only View, then Delete se
 
 - New ID-JAG trust creation, including duplicates and legacy request paths, must omit allowImpersonation from the actual POST body and authoritative preview. Edits preserve its existing value or absence without adding/removing it. Keep existing rejection of impersonation-enabled trusts; never enable impersonation.
 
-Policy changes use filtered SCIM remove paths targeting changed/deleted rows by original idJagOauthClientIds, followed by adding only changed/new reviewed rows in the same atomic PATCH. Do not clear the whole idJagClients attribute or rely on omitted complex replace values being deleted. Reject filters that could match multiple original rows, JSON-escape client IDs, preserve unchanged rows and retained inbound/unknown data, and verify the saved policy set after PATCH. Retain snapshot/If-Match preflight and reviewed-plan dispatch. Synthetic tests include providers that merge values or ignore whole-attribute removal.
+ID-JAG updates use reviewed full-resource PUT, superseding the previous PATCH
+REPLACE and filtered-removal approaches. Read attributeSets=all and declared
+Schemas during preparation; preserve every unedited writable setting and policy,
+including unknown fields and other capability settings, and recursively exclude
+read-only fields. Fail closed when a returned writable setting cannot safely be
+represented. Keep the complete request in the retained plan and authoritative
+preview. Preflight the complete trust and schema, and use If-Match when available.
 
-After an ID-JAG policy PATCH, perform a bounded GET of the same retained trust ID and verify saved idJagClients against the reviewed policy set. Ignore list order and client-ID casing but preserve scope/resource case and detect retained inactive fields or missing expected unknown values. A successful HTTP write followed by mismatch or read-back failure is uncertain, never applied, and must not trigger automatic write retries. Require explicit read/reprepare for reconciliation.
+After PUT, perform a bounded GET of the same retained trust ID and verify the full
+reviewed writable configuration. Ignore policy list order and client-ID casing
+but preserve scope/resource case and unknown ordered settings. Mismatches or
+failed read-back are uncertain, never applied, and never automatically retried.
+Require explicit read/reprepare for reconciliation.
 
 OCI PATCH operation values must use the Oracle Operations model enum ADD, REMOVE and REPLACE in both the authoritative preview and dispatched body. Do not assume acceptance of lowercase SCIM examples. The synthetic management transport rejects unsupported operation casing so tests enforce this documented vendor contract. Keep post-PATCH saved-policy verification and never retry uncertain writes automatically.
 
@@ -196,9 +206,10 @@ versus Resource subject-type conflicts. Keep separate per-capability drafts in
 each origin session, and the existing review/apply, token and uncertainty rules.
 Whole-trust deletion review lists detected capabilities and warns of other uses.
 
-Client and rule removals use filtered uppercase SCIM operations. Runtime-capability
-PATCHes require bounded read-back verification. Do not claim the reported live
-ID-JAG policy-removal problem fixed without live evidence. See
+Runtime OAuth-client and rule removals use filtered uppercase SCIM operations;
+ID-JAG updates use complete reviewed writable trust PUT as described below.
+Runtime-capability PATCHes require bounded read-back verification. The user has
+confirmed live ID-JAG inbound/outbound PUT updates; keep read-back safeguards. See
 TRUST_CONFIGURATION.md for verified sources, fields and endpoint behavior.
 
 Inbound ID-JAG does not expose, require or manage subjectType. Omit it from new
@@ -206,7 +217,7 @@ inbound trust requests (including duplicate creation and legacy target paths),
 and preserve every saved subjectType value or its absence on inbound edits,
 including User required by shared OAuth/UPST trusts. Never infer deletion from a
 hidden field or attempt legacy subjectType cleanup. Keep read-back verification
-of preserved User values after PATCH. Accept but
+of preserved User values after updates. Accept but
 ignore legacy directional subjectType inputs. Keep subjectMappingAttribute
 validation and runtime OAuth/UPST/RPST subject-type behavior intact.
 
@@ -381,4 +392,28 @@ and verification state/fields. All create/update writes get a bounded read-back;
 report mismatches/read failures as unknown, retain available observations and
 never retry. Keep provider-assigned defaults/meta separate from reviewed changes.
 Generic JSON request bodies are capped at 256 KiB and token responses at 1 MiB.
-RPST coexistence and the unresolved live policy-removal behavior remain deferred.
+RPST coexistence remains deferred. The user confirmed live ID-JAG inbound/outbound
+updates after switching those updates to PUT; retain read-back safeguards.
+
+## ID-JAG PUT updates (latest approved behavior)
+
+The user verified PUT on a disposable trust and approved it for existing ID-JAG
+trust updates, including adding clients within a row, adding policies, editing
+and deleting policies. This supersedes earlier ID-JAG PATCH replacement rules.
+_idjag_put.py owns complete trust/schema reads, writable preservation and fresh
+preflight; it remains private. Never send a projected form as a whole trust.
+Retain unknown writable fields, shared capability settings and original row
+bindings. Exclude read-only metadata recursively. Missing schema definitions,
+write-only returned values or schema changes must stop preparation/application.
+PUT uses the IdentityPropagationTrust schema and no Operations wrapper.
+
+Loaded overlapping client bindings may be retained through original row bindings;
+new or reassigned overlapping bindings remain rejected. Adding a distinct new
+client to an existing overlapping row must preserve the old overlaps.
+
+Keep full JSON review, If-Match, complete saved read-back and no automatic retries.
+Other capability updates stay PATCH, creation POST and whole-trust deletion DELETE.
+On 2026-12-12 the user confirmed that ID-JAG inbound and outbound updates work
+through Playground after the successful standalone PUT test. Keep JWT OAuth/UPST
+and RPST trust updates unchanged. Final UPST/RPST testing and enabling OAuth/UPST
+on an existing ID-JAG trust are follow-up validation, not part of this checkpoint.

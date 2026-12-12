@@ -118,8 +118,7 @@ def merge_policies(original, proposed, baseline, indices):
 
 
 def patch_changes(before,desired):
-    """Target changed complex entries explicitly; never clear the entire collection."""
-    import json
+    """Replace reviewed ID-JAG policy sets; keep other changes attribute-scoped."""
     changes=[]
     for name,value in desired.items():
         if name=="schemas" or before.get(name)==value:
@@ -127,22 +126,17 @@ def patch_changes(before,desired):
         if name=="oauthClients" and before.get(name):
             from ._trust_capabilities import array_changes
             changes.extend(array_changes(before,desired,name,clients=True))
-        elif name=="idJagClients" and before.get(name):
-            original=before[name]
+        elif name=="idJagClients":
+            original=before.get(name,[])
             if not isinstance(original,list) or any(not isinstance(row,dict) for row in original):
                 raise ProviderError("The saved policy collection is invalid. Read the trust again.")
-            for row in original:
-                if row in value:continue
-                clients=identifiers(row.get("idJagOauthClientIds"),"Original policy client IDs",clients=True)
-                wanted={client.lower() for client in clients}
-                matches=[candidate for candidate in original if wanted <= {
-                    client.lower() for client in candidate.get("idJagOauthClientIds",[]) if isinstance(client,str)}]
-                if len(matches)!=1:
-                    raise ProviderError("Cannot uniquely identify this policy for removal. Split ambiguous client-policy entries before editing.")
-                predicate=" and ".join("idJagOauthClientIds eq "+json.dumps(client) for client in clients)
-                changes.append({"op":"REMOVE","path":"idJagClients["+predicate+"]"})
-            additions=[row for row in value if row not in original]
-            if additions:changes.append({"op":"ADD","path":name,"value":deepcopy(additions)})
+            if not isinstance(value,list) or any(not isinstance(row,dict) for row in value):
+                raise ProviderError("The reviewed policy collection is invalid.")
+            # The caller constructs the complete retained set from fresh saved
+            # rows and original bindings, preserving other directions/unknown data.
+            # One reviewed replacement also handles same-client/identical rows
+            # without depending on provider-side value filters or row indices.
+            changes.append({"op":"REPLACE","path":name,"value":deepcopy(value)})
         else:
             changes.append({"op":"REPLACE" if name in before else "ADD","path":name,"value":deepcopy(value)})
     return changes

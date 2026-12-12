@@ -71,6 +71,8 @@ class ProviderService:
             plan["validationNotice"]="Delete the entire selected trust, including all inbound, outbound and other uses. This cannot be undone here. Referenced resources are not force-deleted."
         if creating:
             plan["validationNotice"]="Creates one non-interactive service user. No group memberships, permissions or trust changes are applied. Identity Domain Administrator is required."
+        if any(operation["method"]=="PUT" for operation in operations):
+            plan["validationNotice"]+=" ID-JAG updates use PUT with the complete reviewed writable trust configuration. Unedited settings are retained from a fresh full read; server-managed fields are excluded."
         with self.lock:
             self.plans = {key:value for key,value in self.plans.items() if value["expiresAt"] > time() or value["state"] == "applying"}
             if len(self.plans) >= 50:
@@ -81,7 +83,7 @@ class ProviderService:
     def public(self, plan):
         # The browser never supplies the authoritative request, destination or version.
         return deepcopy({key:value for key,value in plan.items() if key not in {"lock","fields","domains","operations"}} | {
-            "operations":[{key:value for key,value in operation.items() if key not in {"fingerprint","etag"}}
+            "operations":[{key:value for key,value in operation.items() if key not in {"fingerprint","etag","_put"}}
                           for operation in plan["operations"]]})
 
     def apply(self, payload):

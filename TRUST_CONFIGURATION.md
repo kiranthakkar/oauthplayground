@@ -55,7 +55,7 @@ change an existing shared User/Resource subject type; preparation rejects those 
 ID-JAG does not manage subjectType: new inbound trusts (including duplicates) omit
 it. Inbound edits preserve every existing subjectType value or its absence,
 including User used by shared OAuth/UPST trusts; legacy browser inputs are ignored.
-The actual PATCH and authoritative preview never modify that field. User mapping through
+The authoritative update body and preview preserve that field. User mapping through
 subjectMappingAttribute remains required.
 
 Each provider/origin session holds independent capability drafts, filters and
@@ -77,32 +77,45 @@ a required post-Apply reread. Clear is disabled during a submitted Apply.
 | Load trusts | Paginated GET /admin/v1/IdentityPropagationTrusts with the adapter's explicit attribute projection |
 | Read/check a selected record | GET /admin/v1/IdentityPropagationTrusts/{id} |
 | Create or duplicate | POST /admin/v1/IdentityPropagationTrusts |
-| Update fields, clients or policies | PATCH /admin/v1/IdentityPropagationTrusts/{id} |
+| Update an existing ID-JAG trust | PUT /admin/v1/IdentityPropagationTrusts/{id} with full reviewed writable trust JSON |
+| Update OAuth/UPST or RPST configuration | PATCH /admin/v1/IdentityPropagationTrusts/{id} |
 | Delete reviewed whole trust | DELETE /admin/v1/IdentityPropagationTrusts/{id} |
 
 Preparation reads only. The local relay retains an expiring authoritative plan.
 Apply takes its ID and origin-bound administrative credential, rechecks the
-snapshots, and uses If-Match when available. Oracle Operations enum values are
-ADD, REMOVE and REPLACE (uppercase).
+snapshots, and uses If-Match when available. ID-JAG stale-data checks ignore only
+serialization order in set-valued client/policy lists; policy edits remain bound
+to the loaded rows. Real field changes, unknown policy data and ordered rule
+changes remain protected. A preparation conflict names changed fields without
+including their values.
+
+ID-JAG updates use full-resource PUT. Preparation reads the retained trust ID with
+attributeSets=all and reads its declared Schemas. It preserves writable settings
+outside the current form, including unknown policy fields and other capabilities,
+and excludes server-managed read-only fields recursively. If a returned setting
+has no usable schema definition, preparation stops rather than discarding it.
+The full writable request appears in review without a PatchOp/Operations wrapper.
+Fresh preflight checks both the complete trust and its schema before writing.
+
+OAuth/UPST and RPST continue using narrow PATCH operations. Their Oracle
+Operations enum values are ADD, REMOVE and REPLACE (uppercase):
 
 - Scalars: ADD or REPLACE for a changed value; REMOVE when explicitly cleared.
-- oauthClients/clientClaimValues/claimPropagations: exact filtered REMOVE of old
-  values, then ADD only new values. Remaining values are retained.
-- idJagClients: original client-ID-filtered REMOVE of changed/deleted policy
-  entries, then ADD changed/new entries, preserving opposite-direction and
-  unknown row fields using authoritative original bindings.
+- oauthClients/clientClaimValues/claimPropagations: filtered REMOVE of old
+  values, then ADD only new values; retained values stay unchanged.
 - claimValidations: filtered by its schema composite key, name.
-- impersonationServiceUsers: filtered by its composite key, rule and value;
-  order is significant. Ambiguous original identities cannot be removed safely.
-- Existing unrelated fields are absent from PATCH. No whole-trust PUT is used.
-  Duplicates copy the adapter's supported writable projection, start inactive,
-  require a new name, and do not modify the original.
+- impersonationServiceUsers: filtered by rule and value; order is significant.
+  Ambiguous original identities cannot be removed safely.
 
-After policy/client PATCHes, and all new runtime-capability PATCHes, a bounded
-GET verifies reviewed values. A merge-only or ignored removal is an uncertain
-outcome, never success, and is never retried automatically. The previously
-reported live OCI ID-JAG policy-removal behavior is **not claimed resolved**;
-read-back safeguards remain. Explicit Load trusts/reconciliation is required.
+Duplicates still use POST with the supported writable projection, start inactive,
+require a new name and do not modify the original.
+
+A bounded GET verifies every create/update. PUT verifies the complete reviewed
+writable configuration, including retained settings. Ignored/merged policies,
+missing settings or failed read-back produce an uncertain outcome and are never
+retried automatically. The user verified PUT on a disposable live trust and
+subsequently confirmed ID-JAG inbound and outbound updates through Playground.
+Explicit Load trusts/reconciliation is required after uncertain outcomes.
 
 Deletion always removes the entire record. Review names its issuer, domain and
 all detected compatible capabilities, warning that other uses may also be lost.
@@ -116,6 +129,8 @@ It requires acknowledgement and fresh preflight; it never force-deletes referenc
 - [JWT → UPST](https://docs.oracle.com/en-us/iaas/Content/Identity/api-getstarted/json_web_token_exchange.htm)
 - [JWT → RPST](https://docs.oracle.com/en-us/iaas/Content/Identity/api-getstarted/token_exchange_grant_type_workload_id-federation.htm)
 - [Trust schema and composite keys](https://docs.oracle.com/en-us/iaas/tools/python/latest/api/identity_domains/models/oci.identity_domains.models.IdentityPropagationTrust.html)
+- [Full-resource trust PUT](https://docs.oracle.com/en-us/iaas/tools/python/latest/api/identity_domains/client/oci.identity_domains.IdentityDomainsClient.html#oci.identity_domains.IdentityDomainsClient.put_identity_propagation_trust)
+- [Schema reads](https://docs.oracle.com/en/cloud/paas/identity-cloud/idcsa/op-admin-v1-schemas-id-get.html)
 - [Operations enum](https://docs.oracle.com/en-us/iaas/tools/python/latest/api/identity_domains/models/oci.identity_domains.models.Operations.html)
 
 outboundIdJagAud is additionally based on the domain schema supplied during this
@@ -190,8 +205,76 @@ client-claim restrictions untouched. OAuth/UPST continue to expose the pair.
 The authoritative request body and expected configuration are immutable plan
 inputs. Apply adds a separate writeResult containing the projected provider
 response, saved trust read back from the same retained ID, and verification
-state/field names. A PATCH document is an operation list, not the full saved
-resource. IDs, metadata, defaults and unchanged settings can appear only in the
-saved representation. Every create/update is read back; ignored changes or a
+state/field names. Runtime PATCH documents contain operations; ID-JAG PUT
+documents contain the complete reviewed writable trust. IDs and metadata are
+excluded from PUT, while unedited writable settings are retained. Server defaults
+may also appear in the saved representation. Every create/update is read back; ignored changes or a
 failed read are uncertain and retain available observations without retrying.
 The editor remains on its loaded snapshot until an explicit Load trusts.
+
+
+## Simplified administration screens
+
+Trust browsing, loaded forms, review and results are separate views. Selection
+uses the same populated form as Edit, with controls disabled until explicit Edit.
+Back to trusts retains the current capability draft; Resume restores it. Selecting
+another trust confirms before discarding unsaved edits. Loaded capability fields remain visible in their usual form positions; saved
+JSON remains available as collapsed details in read-only selection. The
+active domain/token strip can be collapsed without losing its inputs.
+
+Review shows field changes first and keeps exact request, expected configuration,
+provider response and saved read-back JSON under Technical details. Shared-trust
+warnings, whole-record deletion warnings and uncertain outcomes remain visible.
+Acknowledgement still gates Apply; a completed or uncertain Apply still requires
+an explicit reread before another change.
+
+Service-user browsing, username entry, review and creation results use the same
+progression. Returning to the list retains the draft/review, while Cancel keeps its
+existing discard behavior. Back during pending preparation suppresses late review
+navigation; submitted writes cannot be cancelled. These views add no automatic
+management requests, storage or new administrative contracts.
+
+
+## ID-JAG full-resource replacement
+
+Existing ID-JAG trusts use PUT /admin/v1/IdentityPropagationTrusts/{id} with their
+complete reviewed writable configuration. The body uses the trust schema, not
+PatchOp, and contains the full final idJagClients array. For example, a minimal
+outbound trust with one retained policy may look like:
+
+```json
+{
+  "schemas": ["urn:ietf:params:scim:schemas:oracle:idcs:IdentityPropagationTrust"],
+  "name": "Outbound trust",
+  "type": "JWT",
+  "issuer": "https://source.example/",
+  "active": true,
+  "idJagEnabled": true,
+  "publicKeyEndpoint": "https://source.example/keys",
+  "oauthClients": ["remaining-client"],
+  "idJagClients": [
+    {
+      "idJagOauthClientIds": ["remaining-client"],
+      "outboundIdJagPermittedScopes": ["https://api.example/read"],
+      "outboundIdJagPermittedResources": ["https://api.example/"]
+    }
+  ]
+}
+```
+
+Real requests retain all other writable settings from the full authoritative
+read. Adding client IDs within a policy, adding a policy, editing and removing
+policies all use this same method. Original row bindings preserve other policies,
+opposite-direction settings and unknown row data. An ID-JAG inbound edit retains
+an existing User subjectType and OAuth/UPST settings even though hidden in its form.
+The separate top-level oauthClients setting retains its own reviewed value.
+
+This supersedes ID-JAG PATCH REPLACE and filtered REMOVE/add attempts that did not
+replace the live domain's policy array reliably. Schema reads, snapshot/version
+checks, full JSON review and complete saved read-back remain mandatory. An
+uncertain result is never retried automatically; load and reconcile explicitly.
+
+Live validation checkpoint (2026-12-12): the user confirmed ID-JAG inbound and
+outbound updates work through Playground. Final JWT-to-UPST/RPST testing and
+enabling OAuth/UPST on an existing ID-JAG trust remain planned follow-up checks;
+those runtime trust workflows retain their current PATCH updates.

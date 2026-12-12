@@ -123,7 +123,7 @@ class SourceCreationTests(unittest.TestCase):
         self.payload["fields"]["sourcePolicies"][0]["outboundIdJagPermittedScopes"]=["new.read"]
         self.payload["fields"]["sourceSubjectClaimName"]="custom-sub"
         plan=self.prepare()
-        self.assertEqual(plan["operations"][0]["method"],"PATCH")
+        self.assertEqual(plan["operations"][0]["method"],"PUT")
         self.apply(plan)
         saved=self.api.trusts["source"]["source-new"]
         self.assertEqual(saved["description"],"Edited description")
@@ -133,15 +133,15 @@ class SourceCreationTests(unittest.TestCase):
         self.assertEqual(next(row for row in saved["idJagClients"] if "source-a" in row["idJagOauthClientIds"])["outboundIdJagPermittedScopes"],["new.read"])
         self.assertEqual(next(row for row in saved["idJagClients"] if "inbound-only" in row.get("idJagOauthClientIds",[]))["inboundIdJagCrossDomainClientId"],["external-client"])
 
-    def test_explicit_row_removal_and_optional_clear_produce_narrow_patch(self):
+    def test_explicit_row_removal_and_optional_clear_produce_complete_put(self):
         saved=self.existing_source()
         saved.update(publicKeyEndpoint="https://old.example/keys",subjectClaimName="old-sub")
         self.payload["fields"]["sourcePolicies"]=self.payload["fields"]["sourcePolicies"][:1]
         self.payload["fields"]["sourcePolicyIndices"]=[0]
         self.payload["fields"].update(sourceDescription="",sourceKeyMethod="none",sourceOauthClientMode="omit")
         plan=self.prepare()
-        paths={item["path"] for item in plan["operations"][0]["body"]["Operations"] if item["op"]=="REMOVE"}
-        self.assertTrue({"description","publicKeyEndpoint","subjectClaimName","oauthClients"}<=paths)
+        body=plan["operations"][0]["body"]
+        self.assertTrue({"description","publicKeyEndpoint","subjectClaimName","oauthClients"}.isdisjoint(body))
         self.apply(plan)
         saved=self.api.trusts["source"]["source-new"]
         self.assertEqual(len(saved["idJagClients"]),2)

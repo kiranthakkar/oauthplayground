@@ -5,7 +5,7 @@ import json
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit, parse_qs
+from urllib.parse import urlsplit, parse_qs, unquote
 from backend.providers import client
 from backend.providers.errors import ProviderError
 from backend.providers.registry import discover, get_adapter
@@ -41,6 +41,7 @@ class FakeManagement:
                       "resource":"https://api.example/","audience":"https://api.example/",
                       "scopes":[{"value":"read","fqs":"https://api.example/read"}]}]
         self.requests, self.fail_role, self.unknown_role = [], None, None
+        self.schemas = {}
         self.merge_policy_values = False
         self.ignore_unfiltered_policy_remove = False
 
@@ -58,6 +59,27 @@ class FakeManagement:
                 return Response({"detail":"reject "+ENVS[role]["accessToken"]},403)
             if role == self.unknown_role:
                 raise URLError("timeout "+ENVS[role]["accessToken"])
+        if url.path.startswith("/admin/v1/Schemas/"):
+            uri=unquote(url.path.rsplit("/",1)[-1])
+            if uri in self.schemas:return Response(copy.deepcopy(self.schemas[uri]))
+            if uri!=SCHEMA:return Response({},404)
+            from backend.providers.adapters.oci_iam import TRUST_FIELDS
+            readonly={"id","meta","ocid","idcsCreatedBy","idcsLastModifiedBy","deleteInProgress","$ref"}
+            def fields(records,names=()):
+                keys=list(dict.fromkeys([*names,*[key for row in records for key in row]]))
+                result=[]
+                for key in keys:
+                    values=[row[key] for row in records if key in row and row[key] is not None]
+                    objects=[entry for value in values for entry in (value if isinstance(value,list) else [value]) if isinstance(entry,dict)]
+                    complex_value=bool(objects) or key=="idJagClients"
+                    attribute={"name":key,"type":"complex" if complex_value else "string",
+                               "mutability":"readOnly" if key in readonly else "readWrite"}
+                    if complex_value:
+                        children=("idJagOauthClientIds","outboundIdJagPermittedScopes","outboundIdJagPermittedResources","inboundIdJagCrossDomainClientId","outboundIdJagAud") if key=="idJagClients" else ()
+                        attribute["subAttributes"]=fields(objects,children)
+                    result.append(attribute)
+                return result
+            return Response({"id":uri,"attributes":fields([*self.trusts['source'].values(),*self.trusts['target'].values()],TRUST_FIELDS)})
         if url.path == "/admin/v1/Apps":
             return Response({"Resources":copy.deepcopy(self.apps),"totalResults":len(self.apps)})
         if url.path == "/admin/v1/IdentityPropagationTrusts":
@@ -83,6 +105,22 @@ class FakeManagement:
                 raise AssertionError("DELETE must not send a body")
             del self.trusts[role][key]
             return Response(b"",204,{"opc-request-id":role+"-delete"})
+        if method == "PUT":
+            expected=current.get("meta",{}).get("version",'W/"1"')
+            if request.get_header("If-match") and request.get_header("If-match") != expected:return Response({},412)
+            body=json.loads(request.data)
+            if any(key in body for key in ("id","meta","Operations")):raise AssertionError("PUT requires writable trust JSON, not identity/meta or PatchOp")
+            policies=copy.deepcopy(current.get("idJagClients",[]))
+            retained={key:copy.deepcopy(value) for key,value in current.items() if key in ("id","ocid","idcsCreatedBy","idcsLastModifiedBy")}
+            current.clear();current.update(retained);current.update(copy.deepcopy(body))
+            if self.merge_policy_values:
+                for proposed in body.get("idJagClients",[]):
+                    matches=[row for row in policies if row.get("idJagOauthClientIds")==proposed.get("idJagOauthClientIds")]
+                    if matches:matches[0].update(copy.deepcopy(proposed))
+                    else:policies.append(copy.deepcopy(proposed))
+                current["idJagClients"]=policies
+            current.update(id=key,meta={"version":'W/"2"'})
+            return Response(copy.deepcopy(current),headers={"opc-request-id":role+"-put"})
         if method != "PATCH":
             raise AssertionError("Unexpected write method")
         expected = current.get("meta",{}).get("version",'W/"1"')
@@ -93,17 +131,33 @@ class FakeManagement:
                 raise AssertionError("Oracle Operations.op requires ADD, REMOVE or REPLACE")
             if operation["op"]=="REMOVE" and operation["path"].startswith("idJagClients["):
                 expression=operation["path"][len("idJagClients["):-1]
-                clients=[]
+                import re
+                predicates=[]
+                # Interpret the emitted SCIM subset independently of the planner.
                 while expression:
-                    prefix="idJagOauthClientIds eq "
-                    if not expression.startswith(prefix):raise AssertionError("Invalid generated policy filter")
-                    value,end=json.JSONDecoder().raw_decode(expression[len(prefix):])
-                    clients.append(value.lower());expression=expression[len(prefix)+end:].strip()
+                    negate=expression.startswith("not (")
+                    if negate:expression=expression[5:]
+                    match=re.match(r"(\w+) (eq|pr)(?: |(?=\)|$))",expression)
+                    if not match:raise AssertionError("Invalid generated policy filter")
+                    field,operator=match.groups();expression=expression[match.end():]
+                    value=None
+                    if operator=="eq":
+                        value,end=json.JSONDecoder().raw_decode(expression)
+                        expression=expression[end:]
+                    if negate:
+                        if not expression.startswith(")"):raise AssertionError("Unclosed filter negation")
+                        expression=expression[1:]
+                    predicates.append((field,operator,value,negate));expression=expression.strip()
                     if expression:
                         if not expression.startswith("and "):raise AssertionError("Invalid generated conjunction")
                         expression=expression[4:]
-                current["idJagClients"]=[row for row in current.get("idJagClients",[])
-                    if not set(clients)<={client.lower() for client in row.get("idJagOauthClientIds",[])}]
+                def matches_policy(row):
+                    for field,operator,value,negate in predicates:
+                        values=row.get(field) or []
+                        result=bool(values) if operator=="pr" else any(item.casefold()==value.casefold() for item in values)
+                        if result==negate:return False
+                    return True
+                current["idJagClients"]=[row for row in current.get("idJagClients",[]) if not matches_policy(row)]
             elif operation["op"]=="REMOVE" and "[" in operation["path"]:
                 import re
                 name,expression=operation["path"].split("[",1)
@@ -126,9 +180,11 @@ class FakeManagement:
                 # Model complex-value merging: omitted entries/subattributes survive replacement.
                 existing=current.setdefault("idJagClients",[])
                 for proposed in operation["value"]:
-                    matches=[row for row in existing if row.get("idJagOauthClientIds")==proposed.get("idJagOauthClientIds")]
-                    if matches:matches[0].update(copy.deepcopy(proposed))
-                    else:existing.append(copy.deepcopy(proposed))
+                    if self.merge_policy_values:
+                        matches=[row for row in existing if row.get("idJagOauthClientIds")==proposed.get("idJagOauthClientIds")]
+                        if matches:matches[0].update(copy.deepcopy(proposed))
+                        else:existing.append(copy.deepcopy(proposed))
+                    elif proposed not in existing:existing.append(copy.deepcopy(proposed))
             elif operation["op"]=="ADD" and isinstance(operation["value"],list):
                 existing=current.setdefault(operation["path"],[])
                 existing.extend(copy.deepcopy(value) for value in operation["value"] if value not in existing)
@@ -245,23 +301,26 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(again["state"],"complete")
         self.assertEqual(len([r for r in self.api.requests if r.get_method()!="GET"]),2)
 
-    def test_updates_use_narrow_patch_etag_and_preserve_unrelated_settings_and_clients(self):
+    def test_updates_use_complete_put_etag_and_preserve_unrelated_settings_and_clients(self):
         self.existing()
         self.api.trusts["source"]["source-new"]["description"] = "Keep unrelated description"
         other = {"idJagOauthClientIds":["other-client"],"outboundIdJagPermittedScopes":["other.scope"],"outboundIdJagPermittedResources":["https://other.example/"]}
         self.api.trusts["source"]["source-new"]["idJagClients"].append(copy.deepcopy(other))
         self.payload["fields"]["sourceTrustName"] = "Renamed outbound"
         plan = self.prepare()
-        self.assertEqual(plan["operations"][0]["method"],"PATCH")
+        self.assertEqual(plan["operations"][0]["method"],"PUT")
         self.assertEqual(plan["operations"][1]["method"],"NONE")
         self.apply(plan)
         source = self.api.trusts["source"]["source-new"]
         self.assertEqual(source["description"],"Keep unrelated description")
         self.assertEqual(source["idJagClients"][1],other)
-        request = next(req for req in self.api.requests if req.get_method()=="PATCH")
+        request = next(req for req in self.api.requests if req.get_method()=="PUT")
         self.assertEqual(request.get_header("If-match"),'W/"1"')
-        paths = [operation["path"] for operation in json.loads(request.data)["Operations"]]
-        self.assertEqual(paths,["name"])
+        body = json.loads(request.data)
+        self.assertEqual(body,plan["operations"][0]["body"])
+        self.assertEqual(body["name"],"Renamed outbound")
+        self.assertEqual(body["description"],"Keep unrelated description")
+        self.assertNotIn("Operations",body)
 
     def test_changed_trust_before_apply_prevents_all_writes(self):
         self.existing()

@@ -35,7 +35,6 @@ export function bindControls() {
     selectWorkspace(button.dataset.workspace);
     if (button.dataset.workspace === 'configure') loadProviderTools();
   });
-  $('#backToPlayground').onclick = () => selectWorkspace('playground');
   $$('[data-flow]').forEach(button => button.onclick = () => {
     selectFlow(button.dataset.flow);
     setStatus('Ready');

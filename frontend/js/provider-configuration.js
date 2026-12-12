@@ -260,6 +260,11 @@ function payloadFields() {
 export function renderProviderPlan(plan) {
   if(domainState.enabled)showDomainReview();else showWizardStep('review');
   $('#providerReview').hidden = false;
+  const compact=domainState.enabled,prepared=plan.state==='prepared';
+  $('#providerReviewHeading').textContent=prepared?'Review trust changes':'Trust change result';
+  $('#providerReviewIntro').textContent=prepared?'Check the domain and changes before applying.':'Review the outcome. Load trusts to reconcile before making more changes.';
+  $('#providerReviewApproval').hidden=!prepared;
+  $('#reviewBack').textContent=prepared?'← Back to edit':'← Back to trusts';
   const deleting=plan.operations.some(change=>change.method==='DELETE');
   $('#applyProviderPlan').textContent=deleting?'Delete reviewed trust':'Apply reviewed trust changes';
   $('#applyProviderPlan').classList.toggle('danger',deleting);
@@ -269,20 +274,33 @@ export function renderProviderPlan(plan) {
   const container = $('#providerPlanOperations'); container.replaceChildren();
   for (const change of plan.operations) {
     const card = node('section',undefined,'provider-operation');
+    const technical=compact?node('details',undefined,'provider-technical'):card;
+    if(compact)technical.append(node('summary','Technical details'));
+    const overview=compact?node('table',undefined,'trust-detail-table review-change-table'):null;
+    if(overview){const heading=node('tr');heading.append(node('th','Field'),node('th','Current'),node('th','Proposed'));overview.append(heading);}
+    const concise=(value,key)=>{
+      if(value===undefined)return 'Not set';
+      if(key==='idJagClients'&&Array.isArray(value))return value.length+' policy row(s) · clients: '+value.flatMap(row=>row.idJagOauthClientIds||[]).join(', ');
+      const text=typeof value==='string'?value:JSON.stringify(value);
+      return text.length>180?text.slice(0,177)+'…':text;
+    };
     card.append(node('h3',change.method==='DELETE'?'Delete entire trust: '+(change.before?.name||change.trustId):domainState.enabled?(change.capability?capabilityLabel(change.capability):change.direction+' ID-JAG'):change.direction ? (change.role==='source'?'Source':'Target')+' domain · '+change.direction+' ID-JAG' : change.role === 'source' ? 'Source · outbound trust' : 'Target · inbound trust'));
     card.append(node('p',change.method+' '+change.domainUrl+change.path,'hint'));
+    if (change.result) {const outcome=node('p',change.result.state+(change.result.error ? ' · '+providerErrorMessage(change.result) : '')+(change.result.trustId ? ' · Trust '+change.result.trustId : ''),'provider-outcome');setTone(outcome,change.result.state);card.append(outcome);}
+    else if (plan.state !== 'prepared') card.append(node('p','Not started.','hint'));
+
     if(change.method==='DELETE'){
       const warning=node('div',undefined,'trust-delete-warning');
       warning.append(node('strong','This deletes the entire trust, not only this capability.'),node('p','Issuer: '+(change.before?.issuer||'')),node('p','Detected configuration: '+capabilitySummary(change.before)),node('p','All inbound, outbound and other uses are removed. Other uses may not be identifiable from the stored fields.'));
       card.append(warning);
     }else if(change.before)card.append(node('p','Shared trust configuration: '+capabilitySummary(change.before)+'. Common changes can affect these and other uses.','hint'));
     if(change.body){
-      const details=node('details');details.open=change.method==='POST';
+      const details=node('details');details.open=!compact&&change.method==='POST';
       details.append(node('summary','Full JSON request'),node('pre',JSON.stringify(change.body,null,2),'token-value'));
-      card.append(details);
+      technical.append(details);
     }
     if(change.after){
-      const expected=node('details');expected.append(node('summary','Expected trust configuration JSON'),node('pre',JSON.stringify(change.after,null,2),'token-value'));card.append(expected);
+      const expected=node('details');expected.append(node('summary','Expected trust configuration JSON'),node('pre',JSON.stringify(change.after,null,2),'token-value'));technical.append(expected);
     }
     const observed=change.result?.writeResult;
     if(observed){
@@ -290,25 +308,28 @@ export function renderProviderPlan(plan) {
       card.append(node('p',verification.state==='matched'?'Saved state matches the reviewed fields: '+(verification.fields||[]).join(', ')+'.':verification.state==='not_required'?'No write was needed; the loaded trust is unchanged.':verification.state==='not_applicable'?'Whole-trust deletion was accepted.':'Saved-state verification: '+(verification.state||'unavailable')+'. Do not retry automatically.','hint'));
       for(const [key,label] of [['providerResponse','Provider write response JSON · trust fields'],['savedTrust',change.method==='NONE'?'Loaded trust JSON · no write':'Saved trust JSON · read back']]){
         if(!Object.hasOwn(observed,key))continue;
-        const details=node('details');details.append(node('summary',label),node('pre',JSON.stringify(observed[key],null,2),'token-value'));card.append(details);
+        const details=node('details');details.append(node('summary',label),node('pre',JSON.stringify(observed[key],null,2),'token-value'));technical.append(details);
       }
-      card.append(node('p','The request is the reviewed payload. Known trust fields are shown. The saved trust also includes unchanged settings and provider-assigned IDs, metadata or defaults. The editor refreshes only when you Load trusts.','hint'));
+      technical.append(node('p','The request is the reviewed payload. Known trust fields are shown. The saved trust also includes unchanged settings and provider-assigned IDs, metadata or defaults. The editor refreshes only when you Load trusts.','hint'));
     }
     const keys = [...new Set([...Object.keys(change.before || {}),...Object.keys(change.after || {})])];
     let changed = 0;
     for (const key of keys) {
       if (['meta','id','schemas'].includes(key) || JSON.stringify(change.before?.[key]) === JSON.stringify(change.after?.[key])) continue;
       changed++;
+      if(overview&&change.method!=='DELETE'){
+        const row=node('tr');row.append(node('th',key),node('td',concise(change.before?.[key],key)),node('td',concise(change.after?.[key],key)));overview.append(row);
+      }
       if(change.method==='POST')continue;
       const details = node('details');
       details.append(node('summary',key));
       details.append(node('p','Current','hint'),node('pre',JSON.stringify(change.before?.[key] ?? '(not set)',null,2),'token-value'));
       details.append(node('p','Proposed','hint'),node('pre',JSON.stringify(change.after?.[key] ?? '(removed)',null,2),'token-value'));
-      card.append(details);
+      technical.append(details);
     }
+    if(overview&&changed&&change.method!=='DELETE'){const wrap=node('div',undefined,'trust-table-scroll');wrap.append(overview);card.append(wrap);}
+    if(compact)card.append(technical);
     if (!changed) card.append(node('p','No changes required.','hint'));
-    if (change.result) {const outcome=node('p',change.result.state+(change.result.error ? ' · '+providerErrorMessage(change.result) : '')+(change.result.trustId ? ' · Trust '+change.result.trustId : ''),'provider-outcome');setTone(outcome,change.result.state);card.append(outcome);}
-    else if (plan.state !== 'prepared') card.append(node('p','Not started.','hint'));
     container.append(card);
   }
   $('#providerReviewAck').checked = false;

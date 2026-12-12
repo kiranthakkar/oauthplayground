@@ -258,7 +258,7 @@ class DirectionalTrustTests(unittest.TestCase):
                 plan=self.prepare();op=plan["operations"][0]
                 with self.subTest(direction=direction,present=present):
                     self.assertEqual("allowImpersonation" in op["after"],present)
-                    self.assertFalse(any(change["path"]=="allowImpersonation" for change in op["body"]["Operations"]))
+                    self.assertEqual("allowImpersonation" in op["body"],present)
                     self.apply(plan)
                     self.assertEqual("allowImpersonation" in trust,present)
                     if present:self.assertIs(trust["allowImpersonation"],False)
@@ -308,7 +308,7 @@ class DirectionalTrustTests(unittest.TestCase):
         e["inbound"].update(publicKeyEndpoint="https://replacement.example/keys",subjectClaimName="ignored-subject")
         plan=self.prepare();op=plan["operations"][0]
         self.assertEqual(op["after"]["publicKeyEndpoint"],"https://replacement.example/keys")
-        self.assertTrue(any(change["path"]=="publicKeyEndpoint" for change in op["body"]["Operations"]))
+        self.assertEqual(op["body"]["publicKeyEndpoint"],"https://replacement.example/keys")
         self.apply(plan)
         self.assertEqual(trust["publicKeyEndpoint"],"https://replacement.example/keys")
         self.assertEqual(trust["subjectClaimName"],"uid")
@@ -323,47 +323,43 @@ class DirectionalTrustTests(unittest.TestCase):
         plan=self.prepare();op=plan["operations"][0]
         self.assertEqual(op["after"]["publicCertificate"],trust["publicCertificate"])
         self.assertEqual(op["after"]["publicKeyEndpoint"],trust["publicKeyEndpoint"])
-        self.assertFalse(any(change["path"] in ("publicCertificate","publicKeyEndpoint") for change in op["body"]["Operations"]))
+        self.assertEqual(op["body"]["publicCertificate"],trust["publicCertificate"])
+        self.assertEqual(op["body"]["publicKeyEndpoint"],trust["publicKeyEndpoint"])
 
-    def test_policy_removal_targets_changed_row_in_one_reviewed_patch(self):
+    def test_policy_removal_puts_reviewed_set_preserving_shared_rows(self):
         import json
         trust,e=self.existing()
-        # Omit the original shared outbound policy and keep another active outbound row.
-        e["rows"]=e["rows"][1:]+[{C:["remaining"],S:["read"],R:["https://api.example/"],I:[]}]
-        e["indices"]=[1,None]
-        plan=self.prepare();op=plan["operations"][0]
-        changes=[change for change in op["body"]["Operations"] if change["path"].startswith("idJagClients")]
-        self.assertEqual([change["op"] for change in changes],["REMOVE","ADD"])
-        self.assertEqual(changes[0]["path"],'idJagClients[idJagOauthClientIds eq "client-a"]')
-        self.assertFalse(any(change["path"]=='idJagClients' and change["op"]=="REMOVE" for change in changes))
-        self.assertNotIn(S,changes[1]["value"][0]);self.assertNotIn(R,changes[1]["value"][0])
-        self.assertEqual(changes[1]["value"][0][I],["original-source"])
-        self.assertEqual(changes[1]["value"][0]["unmanagedRow"],"keep")
-        self.apply(plan)
-        requests=[req for req in self.api.requests if req.get_method()=="PATCH"]
-        self.assertEqual(len(requests),1)
-        self.assertEqual(json.loads(requests[0].data),op["body"])
-        self.assertCountEqual(trust["idJagClients"],op["after"]["idJagClients"])
+        e['rows']=e['rows'][1:]+[{C:['remaining'],S:['read'],R:['https://api.example/'],I:[]}]
+        e['indices']=[1,None]
+        plan=self.prepare();op=plan['operations'][0]
+        self.assertEqual(op['method'],'PUT')
+        self.assertEqual(op['body']['idJagClients'],op['after']['idJagClients'])
+        shared=op['body']['idJagClients'][0]
+        self.assertNotIn(S,shared);self.assertNotIn(R,shared)
+        self.assertEqual(shared[I],['original-source']);self.assertEqual(shared['unmanagedRow'],'keep')
+        self.assertEqual(self.apply(plan)['state'],'complete')
+        requests=[req for req in self.api.requests if req.get_method()=='PUT']
+        self.assertEqual(len(requests),1);self.assertEqual(json.loads(requests[0].data),op['body'])
+        self.assertCountEqual(trust['idJagClients'],op['after']['idJagClients'])
 
-    def test_explicit_policy_rebuild_works_when_provider_replace_merges_rows(self):
-        trust,e=self.existing()
-        self.api.merge_policy_values=True
-        e["rows"]=e["rows"][1:]+[{C:["new"],S:["scope"],R:["https://api.example/"],I:[]}]
-        e["indices"]=[1,None]
-        plan=self.prepare()
-        self.apply(plan)
-        self.assertCountEqual(trust["idJagClients"],plan["operations"][0]["after"]["idJagClients"])
-        shared=next(row for row in trust["idJagClients"] if "client-a" in row[C])
-        self.assertEqual(shared[I],["original-source"])
-        self.assertNotIn(S,shared)
-        self.assertNotIn(R,shared)
+    def test_policy_replacement_merge_is_unknown_and_never_retried(self):
+        trust,e=self.existing();self.api.merge_policy_values=True
+        e['rows']=e['rows'][1:]+[{C:['new'],S:['scope'],R:['https://api.example/'],I:[]}]
+        e['indices']=[1,None]
+        plan=self.prepare();result=self.apply(plan)
+        self.assertEqual(result['operations'][0]['result']['state'],'unknown')
+        shared=next(row for row in trust['idJagClients'] if 'client-a' in row[C])
+        self.assertIn(S,shared);self.assertEqual(shared[I],['original-source'])
+        writes=len([req for req in self.api.requests if req.get_method()=='PUT'])
+        self.assertEqual(self.apply(plan),result)
+        self.assertEqual(len([req for req in self.api.requests if req.get_method()=='PUT']),writes)
 
     def test_unchanged_policy_collection_is_not_rebuilt_for_description_edit(self):
-        _,e=self.existing();e["common"]["description"]="Only description"
+        trust,e=self.existing();e["common"]["description"]="Only description"
         plan=self.prepare()
-        self.assertFalse(any(change["path"]=="idJagClients" for change in plan["operations"][0]["body"]["Operations"]))
+        self.assertEqual(plan["operations"][0]["body"]["idJagClients"],trust["idJagClients"])
 
-    def test_removing_outbound_only_entry_drops_client_policy_under_merging_provider(self):
+    def test_replacing_outbound_policy_set_preserves_other_policies(self):
         from backend.providers.adapters.oci_iam import trust_view
         trust,e=self.existing()
         trust["idJagClients"][0].pop(I)
@@ -371,7 +367,6 @@ class DirectionalTrustTests(unittest.TestCase):
         e["baseline"]=trust_view(trust)
         e["indices"]=[1,2]
         e["rows"]=[{key:copy.deepcopy(row.get(key,[])) for key in (C,S,R,I)} for row in trust["idJagClients"][1:]]
-        self.api.merge_policy_values=True
         plan=self.prepare()
         self.apply(plan)
         self.assertFalse(any("client-a" in row[C] for row in trust["idJagClients"]))
@@ -379,14 +374,14 @@ class DirectionalTrustTests(unittest.TestCase):
         self.assertEqual(trust["idJagClients"][1][C],["keep-client"])
         self.assertCountEqual(trust["idJagClients"],plan["operations"][0]["after"]["idJagClients"])
 
-    def test_accepted_but_ignored_policy_patch_is_not_reported_as_applied_or_retried(self):
+    def test_accepted_but_ignored_policy_put_is_not_reported_as_applied_or_retried(self):
         from test_providers import Response
         trust,e=self.existing()
         e["rows"][0][S]=["new.scope"]
         original=copy.deepcopy(trust)
         base_open=self.api.open
         def ignoring_provider(req,timeout):
-            if req.get_method()=="PATCH":
+            if req.get_method()=="PUT":
                 self.api.requests.append(req)
                 return Response(copy.deepcopy(trust),headers={"opc-request-id":"accepted-but-ignored"})
             return base_open(req,timeout)
@@ -400,7 +395,7 @@ class DirectionalTrustTests(unittest.TestCase):
             self.assertEqual(outcome["requestId"],"accepted-but-ignored")
             self.assertEqual(self.apply(plan),result)
         self.assertEqual(trust,original)
-        self.assertEqual(len([req for req in self.api.requests if req.get_method()=="PATCH"]),1)
+        self.assertEqual(len([req for req in self.api.requests if req.get_method()=="PUT"]),1)
 
     def test_policy_readback_failure_is_unknown_and_never_retries_write(self):
         from backend.providers.errors import ProviderError
@@ -412,7 +407,7 @@ class DirectionalTrustTests(unittest.TestCase):
             if written and req.get_method()=="GET":
                 raise ProviderError("Synthetic read failure")
             response=base_open(req,timeout)
-            if req.get_method()=="PATCH":written=True
+            if req.get_method()=="PUT":written=True
             return response
         plan=self.prepare()
         with patch("backend.shared.transport.urlopen",side_effect=failed_readback):
@@ -435,34 +430,37 @@ class DirectionalTrustTests(unittest.TestCase):
         observed[0][S]=["Write","read"];observed[1]["custom"]="lost"
         self.assertFalse(policies_match(expected,observed))
 
-    def test_filtered_removal_works_when_whole_attribute_remove_is_ignored(self):
+    def test_policy_replacement_does_not_depend_on_remove_support(self):
         from backend.providers.adapters.oci_iam import trust_view
         trust,e=self.existing()
         trust["idJagClients"][0].pop(I)
         trust["idJagClients"].append({C:["keep"],S:["scope"],R:["https://keep.example/"]})
         e["baseline"]=trust_view(trust);e["indices"]=[1,2]
         e["rows"]=[{key:copy.deepcopy(row.get(key,[])) for key in (C,S,R,I)} for row in trust["idJagClients"][1:]]
-        self.api.merge_policy_values=True;self.api.ignore_unfiltered_policy_remove=True
+        self.api.ignore_unfiltered_policy_remove=True
         result=self.apply(self.prepare())
         self.assertEqual(result["state"],"complete")
         self.assertEqual(result["operations"][0]["result"]["policyVerification"],"matched")
         self.assertFalse(any("client-a" in row[C] for row in trust["idJagClients"]))
 
-    def test_ambiguous_row_removal_is_rejected_before_dispatch(self):
+    def test_same_client_rows_are_replaced_by_the_exact_reviewed_retained_row(self):
         from backend.providers.adapters._oci_source import patch_changes
-        before={"idJagClients":[{C:["a"],S:["read"]},{C:["a","b"],I:["source"]}]}
-        with self.assertRaisesRegex(ProviderError,"uniquely"):
-            patch_changes(before,{"idJagClients":[before["idJagClients"][1]]})
+        before={'idJagClients':[{C:['a'],S:['read'],'unknown':'one'},{C:['a'],S:['read'],'unknown':'two'}]}
+        retained=[before['idJagClients'][1]]
+        self.assertEqual(patch_changes(before,{'idJagClients':retained}),[{'op':'REPLACE','path':'idJagClients','value':retained}])
+        self.assertEqual(len(before['idJagClients']),2)
 
-    def test_filtered_removal_escapes_client_identifiers(self):
+    def test_policy_replacement_retains_escaped_identifiers_as_json_values(self):
         from backend.providers.adapters._oci_source import patch_changes
         import json
         client='client'+chr(34)+'and'+chr(92)+'backslash'
-        rows=[{C:[client],S:["read"]},{C:["keep"],S:["write"]}]
-        changes=patch_changes({"idJagClients":rows},{"idJagClients":rows[1:]})
-        self.assertEqual(changes,[{"op":"REMOVE","path":"idJagClients[idJagOauthClientIds eq "+json.dumps(client)+"]"}])
+        rows=[{C:[client],S:['read']},{C:['remove'],S:['write']}]
+        changes=patch_changes({'idJagClients':rows},{'idJagClients':rows[:1]})
+        self.assertEqual(json.loads(json.dumps(changes)),[{'op':'REPLACE','path':'idJagClients','value':rows[:1]}])
+        changes[0]['value'][0][C].append('changed-copy')
+        self.assertEqual(rows[0][C],[client])
 
-    def test_two_outbound_clients_removal_uses_oracle_operation_enum_and_verifies_saved_result(self):
+    def test_two_outbound_clients_removal_uses_put_and_verifies_saved_result(self):
         from backend.providers.adapters.oci_iam import trust_view
         import json
         trust,e=self.existing()
@@ -472,20 +470,21 @@ class DirectionalTrustTests(unittest.TestCase):
         e["baseline"]=trust_view(trust)
         e["indices"]=[1]
         e["rows"]=[{key:copy.deepcopy(trust["idJagClients"][1].get(key,[])) for key in (C,S,R,I)}]
-        self.api.merge_policy_values=True;self.api.ignore_unfiltered_policy_remove=True
+        self.api.ignore_unfiltered_policy_remove=True
         plan=self.prepare()
-        changes=plan["operations"][0]["body"]["Operations"]
-        self.assertEqual(changes,[{"op":"REMOVE","path":'idJagClients[idJagOauthClientIds eq "removed-client"]'}])
+        self.assertEqual(plan["operations"][0]["method"],"PUT")
+        self.assertEqual(plan["operations"][0]["body"]["idJagClients"],plan["operations"][0]["after"]["idJagClients"])
         result=self.apply(plan)
         self.assertEqual(result["state"],"complete")
         self.assertEqual(result["operations"][0]["result"]["policyVerification"],"matched")
         self.assertEqual([row[C] for row in trust["idJagClients"]],[["retained-client"]])
-        dispatched=[req for req in self.api.requests if req.get_method()=="PATCH"][-1]
+        dispatched=[req for req in self.api.requests if req.get_method()=="PUT"][-1]
         self.assertEqual(json.loads(dispatched.data),plan["operations"][0]["body"])
 
     def test_patch_operation_enum_matches_oracle_contract(self):
         from backend.providers.adapters._oci_source import patch_changes
         cases=[({"name":"old"},{"name":"new"}),({},{"description":"new"}),
+               ({"oauthClients":["old"]},{"oauthClients":["new"]}),
                ({"idJagClients":[{C:["a"],S:["old"]}]},{"idJagClients":[{C:["a"],S:["new"]}]})]
         seen=set()
         for before,desired in cases:
@@ -520,7 +519,7 @@ class DirectionalTrustTests(unittest.TestCase):
                 policies=copy.deepcopy(trust['idJagClients'])
                 plan=self.prepare();op=plan['operations'][0]
                 expected=value
-                self.assertTrue(all(change['path']!='subjectType' for change in op['body']['Operations']))
+                self.assertEqual(op['body'].get('subjectType'),op['after'].get('subjectType'))
                 if expected is None:self.assertNotIn('subjectType',op['after'])
                 else:self.assertEqual(op['after']['subjectType'],expected)
                 self.assertEqual(self.apply(plan)['state'],'complete')
@@ -572,7 +571,7 @@ class DirectionalTrustTests(unittest.TestCase):
         payload=copy.deepcopy(PAYLOAD);payload.update(mode='target',environments={'target':ENVS['target']},trustIds={'target':saved['id']})
         plan=self.service.prepare(payload);op=plan['operations'][0]
         self.assertEqual(op['after']['subjectType'],'Resource')
-        self.assertTrue(all(change['path']!='subjectType' for change in op['body']['Operations']))
+        self.assertEqual(op['body'].get('subjectType'),op['after'].get('subjectType'))
         applied=self.service.apply({key:payload[key] for key in ('providerId','operationId','mode','environments')}|{'planId':plan['id']})
         self.assertEqual(applied['state'],'complete');self.assertEqual(saved['subjectType'],'Resource')
 
@@ -583,7 +582,7 @@ class DirectionalTrustTests(unittest.TestCase):
         self.api.trusts['target'][saved['id']]=saved
         payload=copy.deepcopy(PAYLOAD);payload.update(mode='target',environments={'target':ENVS['target']},trustIds={'target':saved['id']})
         plan=self.service.prepare(payload);op=plan['operations'][0]
-        self.assertTrue(all(change['path']!='subjectType' for change in op['body']['Operations']))
+        self.assertEqual(op['body'].get('subjectType'),op['after'].get('subjectType'))
         self.assertEqual(op['after']['subjectType'],'User')
         result=self.service.apply({key:payload[key] for key in ('providerId','operationId','mode','environments')}|{'planId':plan['id']})
         self.assertEqual(result['state'],'complete');self.assertEqual(saved['subjectType'],'User')
@@ -594,9 +593,227 @@ class DirectionalTrustTests(unittest.TestCase):
         plan=self.prepare();original=self.api.open
         def drop_saved_type(request,timeout):
             response=original(request,timeout)
-            if request.get_method()=='PATCH':trust.pop('subjectType',None)
+            if request.get_method()=='PUT':trust.pop('subjectType',None)
             return response
         with patch('backend.shared.transport.urlopen',side_effect=drop_saved_type):
             result=self.apply(plan)
             self.assertEqual(result['operations'][0]['result']['state'],'unknown')
             count=len(self.api.requests);self.apply(plan);self.assertEqual(len(self.api.requests),count)
+
+    def test_outbound_deactivate_add_reload_activate_remove_uses_fresh_baseline(self):
+        trust,e=self.existing()
+        e['common']['active']=False
+        e['rows'].append({C:['temporary-client'],S:['temporary.read'],R:['https://temporary.example/'],I:[]})
+        e['indices'].append(None)
+        self.assertEqual(self.apply(self.prepare())['state'],'complete')
+        loaded=self.service.read({'providerId':self.payload['providerId'],
+            'operationId':self.payload['operationId'],'environment':ENVS['source'],'kind':'trusts'})['trusts'][0]
+        self.assertFalse(loaded['active'])
+        e['baseline']=copy.deepcopy(loaded)
+        e['rows']=[{key:copy.deepcopy(row.get(key,[])) for key in (C,S,R,I)}
+                   for row in loaded['idJagClients'] if 'temporary-client' not in row[C]]
+        e['indices']=[index for index,row in enumerate(loaded['idJagClients']) if 'temporary-client' not in row[C]]
+        e['common']['active']=True
+        self.assertEqual(self.apply(self.prepare())['state'],'complete')
+        self.assertTrue(trust['active'])
+        self.assertFalse(any('temporary-client' in row[C] for row in trust['idJagClients']))
+
+    def test_reordered_provider_policies_do_not_break_loaded_row_bindings(self):
+        trust,e=self.existing()
+        # Collection and individual GETs may serialize set-valued attributes differently.
+        trust['idJagClients'].reverse()
+        trust['idJagClients'][1][S].reverse()
+        e['rows'][0][S]=['reviewed.read']
+        plan=self.prepare()
+        # A later individual read may restore the old order without a resource edit.
+        trust['idJagClients'].reverse()
+        result=self.apply(plan)
+        self.assertEqual(result['state'],'complete')
+        retained=next(row for row in trust['idJagClients'] if row[C]==['client-a'])
+        self.assertEqual(retained[S],['reviewed.read'])
+        self.assertEqual(retained[I],['original-source'])
+        self.assertEqual(retained['unmanagedRow'],'keep')
+        self.assertTrue(any(row[C]==['inbound-only'] for row in trust['idJagClients']))
+
+    def test_snapshot_still_detects_real_policy_and_ordered_rule_changes(self):
+        from backend.providers.adapters._directional_trust import snapshot
+        base={C:['a'],S:['Read','write'],R:['https://api.example/']}
+        saved={'idJagClients':[base], 'impersonationServiceUsers':[{'rule':'first'},{'rule':'second'}]}
+        changed=copy.deepcopy(saved);changed['idJagClients'][0][S]=['read','write']
+        self.assertNotEqual(snapshot(saved),snapshot(changed))
+        changed=copy.deepcopy(saved);changed['idJagClients'][0]['unknown']='new'
+        self.assertNotEqual(snapshot(saved),snapshot(changed))
+        changed=copy.deepcopy(saved);changed['impersonationServiceUsers'].reverse()
+        self.assertNotEqual(snapshot(saved),snapshot(changed))
+
+    def test_snapshot_order_normalization_preserves_versions_duplicates_and_input(self):
+        from backend.providers.adapters._directional_trust import snapshot,fingerprint
+        original={'oauthClients':['b','a'],'idJagClients':[
+            {C:['b','a'],S:['write','read'],R:['two','one'],I:['y','x'],
+             'outboundIdJagAud':['second','first'],'unknown':['keep','order']}],
+            'meta':{'version':'v1'}}
+        saved=copy.deepcopy(original)
+        reordered=copy.deepcopy(original)
+        reordered['oauthClients'].reverse()
+        for key in (C,S,R,I,'outboundIdJagAud'):reordered['idJagClients'][0][key].reverse()
+        self.assertEqual(snapshot(original),snapshot(reordered))
+        self.assertEqual(fingerprint(original),fingerprint(reordered))
+        self.assertEqual(original,saved)
+        changed=copy.deepcopy(original);changed['meta']['version']='v2'
+        self.assertNotEqual(fingerprint(original),fingerprint(changed))
+        changed=copy.deepcopy(original);changed['idJagClients'][0][C].append('a')
+        self.assertNotEqual(snapshot(original),snapshot(changed))
+        changed=copy.deepcopy(original);changed['idJagClients'][0]['unknown'].reverse()
+        self.assertNotEqual(snapshot(original),snapshot(changed))
+
+    def test_real_conflict_names_fields_without_disclosing_values(self):
+        trust,e=self.existing();trust['description']='external-private-description'
+        with self.assertRaises(ProviderError) as failure:self.prepare()
+        self.assertIn('Changed fields: description.',str(failure.exception))
+        self.assertNotIn('external-private-description',str(failure.exception))
+
+    def duplicate_client_policies(self):
+        from backend.providers.adapters.oci_iam import trust_view
+        trust,e=self.existing()
+        trust['idJagClients']=[
+            {C:['shared-client'],S:['read'],R:['api'], 'unknown':'empty-audience'},
+            {C:['shared-client'],S:['read'],R:['api'],'outboundIdJagAud':['target-audience'],'unknown':'with-audience'},
+            {C:['shared-client-longer'],S:['other.read'],R:['other-api'],'unknown':'other-client'}]
+        e['baseline']=trust_view(trust)
+        e['indices']=[0,1,2]
+        e['rows']=[{key:copy.deepcopy(row.get(key,[])) for key in (C,S,R,I,'outboundIdJagAud')} for row in trust['idJagClients']]
+        return trust,e
+
+    def test_remove_empty_audience_policy_preserves_same_client_other_policy(self):
+        import json
+        trust,e=self.duplicate_client_policies();retained=copy.deepcopy(trust['idJagClients'][1:])
+        e['rows']=e['rows'][1:];e['indices']=[1,2]
+        plan=self.prepare();self.assertEqual(plan['operations'][0]['method'],'PUT')
+        self.assertEqual(plan['operations'][0]['body']['idJagClients'],retained)
+        self.assertEqual(self.apply(plan)['state'],'complete')
+        self.assertEqual(trust['idJagClients'],retained)
+        dispatched=[r for r in self.api.requests if r.get_method()=='PUT'][-1]
+        self.assertEqual(json.loads(dispatched.data),plan['operations'][0]['body'])
+
+    def test_remove_populated_audience_policy_preserves_empty_audience_policy(self):
+        trust,e=self.duplicate_client_policies();retained=copy.deepcopy([trust['idJagClients'][0],trust['idJagClients'][2]])
+        e['rows']=[e['rows'][0],e['rows'][2]];e['indices']=[0,2]
+        plan=self.prepare();self.assertEqual(plan['operations'][0]['method'],'PUT')
+        self.assertEqual(plan['operations'][0]['body']['idJagClients'],retained)
+        self.assertEqual(self.apply(plan)['state'],'complete')
+        self.assertEqual(trust['idJagClients'],retained)
+
+    def test_edit_loaded_duplicate_client_policy_replaces_only_original_and_does_not_append(self):
+        trust,e=self.duplicate_client_policies();retained=copy.deepcopy(trust['idJagClients'][1:])
+        e['rows'][0]['outboundIdJagAud']=['new-audience']
+        plan=self.prepare();self.assertEqual(plan['operations'][0]['method'],'PUT')
+        self.assertEqual(plan['operations'][0]['body']['idJagClients'],plan['operations'][0]['after']['idJagClients'])
+        self.assertEqual(self.apply(plan)['state'],'complete')
+        self.assertEqual(len(trust['idJagClients']),3)
+        self.assertEqual(trust['idJagClients'][1:],retained)
+        updated=trust['idJagClients'][0]
+        self.assertEqual(updated['outboundIdJagAud'],['new-audience'])
+        self.assertEqual(updated['unknown'],'empty-audience')
+
+    def test_replacement_preserves_exact_retained_sets_and_literals(self):
+        from backend.providers.adapters._oci_source import patch_changes
+        import json
+        tricky='target'+chr(34)+'and'+chr(92)+'bracket]'
+        for key in (C,S,R,I,'outboundIdJagAud'):
+            with self.subTest(key=key):
+                first={C:['a'],S:['read'],R:['api'],I:['source'],'outboundIdJagAud':['audience']}
+                first[key]=['a' if key==C else tricky]
+                second=copy.deepcopy(first);second[key].append('extra')
+                changes=patch_changes({'idJagClients':[first,second]},{'idJagClients':[second]})
+                self.assertEqual(json.loads(json.dumps(changes)),[{'op':'REPLACE','path':'idJagClients','value':[second]}])
+
+    def test_replacement_can_remove_one_duplicate_without_provider_filter_ambiguity(self):
+        from backend.providers.adapters._oci_source import patch_changes
+        first={C:['a'],S:['Read']}
+        for other in (copy.deepcopy(first),{C:['a'],S:['read']}):
+            with self.subTest(other=other):
+                changes=patch_changes({'idJagClients':[first,other]},{'idJagClients':[other]})
+                self.assertEqual(changes,[{'op':'REPLACE','path':'idJagClients','value':[other]}])
+
+    def test_appended_instead_of_replaced_policy_set_is_unknown_and_not_retried(self):
+        from test_providers import Response
+        import json
+        trust,e=self.duplicate_client_policies();e['rows'][0]['outboundIdJagAud']=['new-audience']
+        original=self.api.open
+        def append_only(request,timeout):
+            if request.get_method()=='PUT':
+                self.api.requests.append(request)
+                trust['idJagClients'].extend(copy.deepcopy(json.loads(request.data)['idJagClients']))
+                return Response(copy.deepcopy(trust))
+            return original(request,timeout)
+        with patch('backend.shared.transport.urlopen',side_effect=append_only):
+            plan=self.prepare();result=self.apply(plan)
+            self.assertEqual(result['operations'][0]['result']['state'],'unknown')
+            self.assertEqual(result['operations'][0]['result']['writeResult']['verification']['state'],'mismatch')
+            writes=len([r for r in self.api.requests if r.get_method()=='PUT'])
+            self.apply(plan)
+            self.assertEqual(len([r for r in self.api.requests if r.get_method()=='PUT']),writes)
+
+    def test_repeated_edits_of_same_client_policy_keep_row_count_and_other_values(self):
+        trust,e=self.duplicate_client_policies()
+        for audience in ('first-edit','second-edit'):
+            loaded=self.service.read({'providerId':self.payload['providerId'],'operationId':self.payload['operationId'],
+                'environment':ENVS['source'],'kind':'trusts'})['trusts'][0]
+            e['baseline']=copy.deepcopy(loaded);e['indices']=list(range(len(loaded['idJagClients'])))
+            e['rows']=[{key:copy.deepcopy(row.get(key,[])) for key in (C,S,R,I,'outboundIdJagAud')} for row in loaded['idJagClients']]
+            index=next(i for i,row in enumerate(loaded['idJagClients']) if row.get('unknown')=='empty-audience')
+            retained=[copy.deepcopy(row) for i,row in enumerate(loaded['idJagClients']) if i!=index]
+            e['rows'][index]['outboundIdJagAud']=[audience]
+            self.assertEqual(self.apply(self.prepare())['state'],'complete')
+            self.assertEqual(len(trust['idJagClients']),3)
+            self.assertEqual([row for row in trust['idJagClients'] if row.get('unknown')!='empty-audience'],retained)
+            updated=next(row for row in trust['idJagClients'] if row.get('unknown')=='empty-audience')
+            self.assertEqual(updated['outboundIdJagAud'],[audience])
+
+    def test_three_policies_can_be_replaced_by_only_the_reviewed_remaining_policy(self):
+        trust,e=self.duplicate_client_policies();retained=copy.deepcopy(trust['idJagClients'][2:])
+        e['rows']=e['rows'][2:];e['indices']=[2]
+        plan=self.prepare();self.assertEqual(plan['operations'][0]['method'],'PUT')
+        self.assertEqual(plan['operations'][0]['body']['idJagClients'],retained)
+        self.assertEqual(self.apply(plan)['state'],'complete')
+        self.assertEqual(trust['idJagClients'],retained)
+
+    def test_new_overlapping_binding_is_still_rejected_without_writes(self):
+        trust,e=self.duplicate_client_policies()
+        e['rows'].append({C:['shared-client'],S:['new.read'],R:['new-api'],I:[],'outboundIdJagAud':['new-audience']})
+        e['indices'].append(None)
+        writes=len([r for r in self.api.requests if r.get_method()!='GET'])
+        with self.assertRaisesRegex(ProviderError,'new or reassigned'):self.prepare()
+        self.assertEqual(len([r for r in self.api.requests if r.get_method()!='GET']),writes)
+
+    def test_replacement_preserves_shared_bindings_with_empty_or_null_audiences(self):
+        trust,e=self.duplicate_client_policies();original=copy.deepcopy(trust['idJagClients'])
+        for empty in (None,[]):
+            with self.subTest(audience=empty):
+                trust['idJagClients']=copy.deepcopy(original)
+                trust['idJagClients'][0]['outboundIdJagAud']=empty
+                trust['idJagClients'][0][I]=['preserved-source']
+                from backend.providers.adapters.oci_iam import trust_view
+                e['baseline']=trust_view(trust)
+                # Remove only the outbound direction from the shared first row.
+                e['rows']=[{key:copy.deepcopy(row.get(key,[])) for key in (C,S,R,I,'outboundIdJagAud')} for row in trust['idJagClients'][1:]];e['indices']=[1,2]
+                plan=self.prepare()
+                self.assertEqual(self.apply(plan)['state'],'complete')
+                saved=next(row for row in trust['idJagClients'] if row.get('unknown')=='empty-audience')
+                self.assertEqual(saved[I],['preserved-source'])
+                self.assertNotIn(S,saved);self.assertNotIn(R,saved)
+                self.assertEqual(len(trust['idJagClients']),3)
+
+    def test_adding_policy_to_existing_trust_replaces_complete_array_preserving_saved_rows(self):
+        trust,e=self.duplicate_client_policies();original=copy.deepcopy(trust['idJagClients'])
+        e['rows'].append({C:['new-client'],S:['new.read'],R:['new-api'],I:[],'outboundIdJagAud':['new-audience']})
+        e['indices'].append(None)
+        plan=self.prepare();operation=plan['operations'][0]
+        policies=operation['body']['idJagClients']
+        self.assertEqual(operation['method'],'PUT')
+        self.assertEqual(policies,operation['after']['idJagClients'])
+        self.assertEqual(policies[:3],original)
+        self.assertEqual(len(policies),4)
+        self.assertEqual(self.apply(plan)['state'],'complete')
+        self.assertEqual(trust['idJagClients'][:3],original)
+        self.assertEqual(trust['idJagClients'][-1][C],['new-client'])

@@ -158,6 +158,8 @@ These are capability views of shared trust records. A compatible record can appe
 
 ### Administrative token
 
+The domain/access strip collapses after activation; expand **Change** to edit the domain or token. Closing it retains edits without dispatching requests. Connection errors reopen it when credentials are needed.
+
 Enter the domain's HTTPS origin and paste an authorized admin access token, or choose **Get admin token via Playground**. That action selects Client Credentials without requesting a token or overwriting Playground settings. Review the client/scopes, obtain the token yourself, then choose its **Use token → Trust configuration** destination. **Service users** has its own destination.
 
 Handoffs use the issuing connection's domain snapshot, confirm replacement of a different cached token, and never send management requests automatically. Trust setup neither acquires nor refreshes tokens. Required permissions depend on the requested operation; the application does not grant roles. Service-user creation follows the documented Identity Domain Administrator setup; see the detailed trust guide.
@@ -165,12 +167,12 @@ Handoffs use the issuing connection's domain snapshot, confirm replacement of a 
 ### Create, edit, review and apply
 
 1. Enter the domain/token or select a cached domain. **Load trusts** explicitly reads the list; **Create new trust** opens a local draft. Typing or switching views sends no request.
-2. Selecting a trust shows read-only fields. Choose **Edit selected trust**, **Duplicate as new** or **Create new trust**. Duplicates need a new name and start inactive.
-3. Fill the capability-specific fields. Unrelated existing settings are preserved. Inbound ID-JAG edits preserve `subjectType=User` needed by shared OAuth/UPST trusts.
-4. Prepare and review. Preparation performs reads only and retains an authoritative server plan for 15 minutes. Inspect **Full JSON request** and **Expected trust configuration JSON**, then acknowledge before Apply.
+2. Selecting a trust opens the same populated form used for editing, with controls read-only until you choose Edit. The trust table stays on the browse screen; saved JSON remains collapsed in the form. Choose **Edit selected trust**, **Duplicate as new** or **Create new trust**. Duplicates need a new name and start inactive.
+3. Fill the capability-specific fields. **Back to trusts** keeps the draft; **Resume draft** restores it. Domain/capability switching preserves each draft and browse/detail view. Unrelated existing settings are preserved. Inbound ID-JAG edits preserve `subjectType=User` needed by shared OAuth/UPST trusts.
+4. Prepare and review. Preparation performs reads only and retains an authoritative server plan for 15 minutes. Review the field-change summary first; expand **Technical details** for **Full JSON request** and **Expected trust configuration JSON**, then acknowledge before Apply.
 5. Apply rechecks the loaded snapshot and uses version preconditions when available. It records the provider write response and reads back the saved trust to verify reviewed fields. **Load trusts** explicitly reconciles the editor afterward.
 
-A PATCH operation list and the full saved trust are different representations: provider IDs, metadata, defaults and unchanged fields can appear in saved output. Review preserves the original request separately from **Provider write response JSON · trust fields** and **Saved trust JSON · read back**.
+ID-JAG updates review a full writable PUT body, preserving unedited settings. OAuth/UPST and RPST use PATCH operation lists. These requests and the saved trust can differ: provider IDs, metadata, defaults and unchanged fields can appear in saved output. Review preserves the original request separately from **Provider write response JSON · trust fields** and **Saved trust JSON · read back**.
 
 **Cancel** restores the loaded baseline or closes a new draft. **Clear selection / Clear form** closes only the current form, confirming before discarding changes; domain, token, other drafts and history remain. Neither can undo an already submitted Apply.
 
@@ -180,7 +182,7 @@ There is no cross-domain transaction, automatic rollback or automatic retry of u
 
 ### Service users
 
-Service users are managed separately from trust editing. Explicitly load the active domain's service users, then **Create new service user** to enter a username and review creation. The application creates no password, memberships or permissions and does not convert ordinary users. OAuth/UPST impersonation rules select an explicitly loaded service user from a dropdown; creation does not automatically change any trust. RPST uses resource impersonation instead.
+Service users are managed separately from trust editing. Explicitly load the active domain's service users, then **Create new service user** to enter a username and review creation. Browsing, creation, review and results occupy separate screens. **Back to service users** retains a creation draft or review; **Resume** returns to it. JSON stays under collapsed technical details. The application creates no password, memberships or permissions and does not convert ordinary users. OAuth/UPST impersonation rules select an explicitly loaded service user from a dropdown; creation does not automatically change any trust. RPST uses resource impersonation instead.
 
 For required/optional fields, filtering rules, API operations and implementation source references, see [TRUST_CONFIGURATION.md](TRUST_CONFIGURATION.md).
 
@@ -229,7 +231,7 @@ Persisted traces are always redacted. **Copy trace** follows the current reveal 
 - **Local use only:** no remote hosting, multi-user isolation or shared-server deployment support.
 - **Provider support varies:** grants, prompts, scopes, refresh issuance and trust schema fields depend on client registration and the deployed provider version. Protocol-shaped requests do not guarantee support.
 - **OCI administration only:** no Okta/other-provider management adapter, automatic runtime-client creation, resource/scope creation or role assignment. Service-user creation is the separate reviewed exception.
-- **Live OCI policy removal remains unresolved:** OCI has accepted some `idJagClients` PATCH removals while retaining the old policy. Read-back verification reports mismatches as unknown; it does not repair them. Do not treat an HTTP success as proof of removal or blindly retry.
+- **ID-JAG update verification:** Updates now use full-resource PUT after a successful disposable-trust test, because OCI accepted earlier PATCH requests while retaining policies. ID-JAG inbound and outbound updates were confirmed working in live user testing. Preparation also requires full trust and schema reads to preserve settings safely. Read-back mismatches remain unknown and are never retried automatically.
 - **Shared-trust boundaries:** inbound ID-JAG preserves existing OAuth/UPST subject settings. UPST/User and RPST/Resource cannot be configured together by changing one trust's subject type. Further ID-JAG/RPST coexistence work is deferred.
 - **Temporary state:** full reload/sign-in navigation can lose unsaved drafts/results/admin tokens and browser keys. Pending authorization restores saved Source/Target profile selections after a valid callback; it does not persist every exchange draft. Generate workload keys after returning from sign-in.
 - **Storage:** encrypted profiles currently depend on OCI KMS/AgentSafe; there is no alternate local encryption backend. Local config/store files are tracked in this checkout and require care before commits.

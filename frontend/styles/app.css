@@ -403,3 +403,59 @@ input[readonly],textarea[readonly] { color:var(--label); }
   h2 { font-size:21px; }
   .local-badge { display:none; }
 }
+
+/* Trust administration: one task per screen, without changing retained drafts. */
+#providerWorkspace > .section-heading { justify-content:flex-end; }
+#providerWorkspace > .fields.wizard-settings { margin:0; }
+.provider-help { margin:12px 0; }
+.provider-help > summary { color:var(--muted);font-size:13px; }
+.trust-domain-access { margin:14px 0 10px; }
+.trust-domain-access > summary { display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px; }
+#domainAccessName { flex:1;min-width:0;overflow-wrap:anywhere; }
+.domain-access-change { color:var(--accent);font-size:13px; }
+.trust-domain-access[open] .domain-access-change { display:none; }
+.trust-domain-access .hint { margin:0; }
+#domainStatus { margin:10px 0 20px; }
+#domainTrustBrowse > .section-heading,#serviceUserBrowse > .section-heading { margin:18px 0 6px; }
+.back-action { margin:0 0 14px;padding-left:0;border-color:transparent;background:transparent;color:var(--accent); }
+.workflow-step { margin:0 0 16px; }
+.trust-summary { display:grid;grid-template-columns:160px minmax(0,1fr);gap:12px 20px;margin:20px 0; }
+.trust-summary dt { color:var(--muted); }
+.trust-summary dd { margin:0;overflow-wrap:anywhere; }
+.trust-form-actions { border-top:1px solid var(--line);padding-top:18px;margin-top:24px; }
+.trust-form-actions > .check-label { margin-bottom:14px; }
+#domainEditorSlot #idJagTrustEditor,#serviceUserCreateForm { padding:0;border:0;border-radius:0;margin:10px 0; }
+#domainTrustDetail .trust-actions { margin:22px 0; }
+#idJagTrustEditor #directionalNotice { margin-bottom:18px; }
+#trustPolicyRows .source-policy-row { margin-top:18px; }
+#domainTrustDetail .trust-draft h3 { margin-bottom:8px; }
+#providerPlanMetadata { margin:12px 0; }
+#providerReview { padding:0;border:0;background:transparent; }
+#providerReviewStep .provider-operation { margin-bottom:0; }
+#providerReviewApproval { display:grid;justify-items:start;gap:12px; }
+#providerReviewApproval .check-label { margin:0; }
+#providerReviewStep .review-change-table { font-size:14px;min-width:0; }
+.review-change-table th,.review-change-table td { max-width:340px;white-space:pre-wrap; }
+.provider-technical { margin-top:20px; }
+.provider-technical > summary { color:var(--muted); }
+.provider-technical > details { margin:14px 0; }
+#serviceUserListDomain { margin-bottom:12px; }
+#serviceUserReview > details,#serviceUserOutcomeDetails { margin:20px 0; }
+#serviceUserResult h3 { margin:0 0 8px; }
+@container workspace (max-width:620px) {
+  .trust-summary { grid-template-columns:minmax(0,1fr);gap:4px; }
+  .trust-summary dd { margin-bottom:10px; }
+  .trust-domain-access { padding:12px; }
+  #providerReviewStep .review-change-table th,#providerReviewStep .review-change-table td { padding:8px; }
+}
+#providerWorkspace > .section-heading > .provider-help { margin:0 auto 0 0; }
+#providerWorkspace > .section-heading > div:has(> #providerHeading[hidden]) { display:none; }
+
+/* Compact two-line fields in the trust editor; longer lists remain resizable. */
+#trustEdit_description,
+#trustEdit_oauthClients,
+#idJagTrustEditor .trust-policy-fields textarea {
+  min-height:64px;
+  height:64px;
+  padding:8px 10px;
+}

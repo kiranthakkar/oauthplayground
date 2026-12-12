@@ -14,10 +14,29 @@ SCHEMA=source.SCHEMA
 PATCH="urn:ietf:params:scim:api:messages:2.0:PatchOp"
 COMMON={"name","description","issuer","active","oauthMode","oauthClients"}
 INBOUND={"keyMethod","publicKeyEndpoint","publicCertificate","subjectClaimName","subjectMappingAttribute"}
-def fingerprint(value):
-    return sha256(json.dumps(value,sort_keys=True,separators=(",",":")).encode()).hexdigest()
 def snapshot(value):
-    return {key:item for key,item in value.items() if key!="meta"}
+    """Compare set-valued policy data independently of provider serialization order.
+
+    Preserve duplicate values, absence, casing and unknown fields. Ordered rules
+    (such as impersonationServiceUsers) must retain their exact order.
+    """
+    result=deepcopy({key:item for key,item in value.items() if key!="meta"})
+    def ordered(items):
+        return sorted(items) if isinstance(items,list) and all(isinstance(item,str) for item in items) else items
+    if "oauthClients" in result:result["oauthClients"]=ordered(result["oauthClients"])
+    rows=result.get("idJagClients")
+    if isinstance(rows,list) and all(isinstance(row,dict) for row in rows):
+        for row in rows:
+            for key in (CLIENTS,*OUT,*IN):
+                if key in row:row[key]=ordered(row[key])
+        result["idJagClients"]=sorted(rows,key=lambda row:json.dumps(row,sort_keys=True,separators=(",",":")))
+    return result
+
+def fingerprint(value):
+    retained=None if value is None else snapshot(value)
+    # Preserve version/metadata preflight checks while ignoring set ordering only.
+    if retained is not None and "meta" in value:retained["meta"]=value["meta"]
+    return sha256(json.dumps(retained,sort_keys=True,separators=(",",":")).encode()).hexdigest()
 def bounded(value,label,required=False):
     if not isinstance(value,str) or len(value)>4000 or "\x00" in value or (required and not value.strip()):
         raise ProviderError("Enter a valid "+label+".")
@@ -36,7 +55,7 @@ def policies(rows,indices,baseline,direction):
     active_keys=OUT if direction=="outbound" else IN
     other_keys=IN if direction=="outbound" else OUT
     replacements,new_rows={},[]
-    count=0;seen_clients=set()
+    count=0;seen_clients={}
     for row,index in zip(rows,indices):
         if not isinstance(row,dict) or set(row)-{CLIENTS,*OUT,*IN} or not {CLIENTS,*OUT[:2],*IN}<=set(row):
             raise ProviderError("Unexpected policy fields.")
@@ -52,8 +71,14 @@ def policies(rows,indices,baseline,direction):
                 if key in row and row[key]:normalized[key]=source.identifiers(row[key],key)
             else:normalized[key]=source.identifiers(row[key],key)
         clients={value.lower() for value in normalized[CLIENTS]}
-        if clients & seen_clients:raise ProviderError("Use each OAuth client in only one policy for the selected direction.")
-        seen_clients.update(clients)
+        original_clients={value.lower() for value in source.identifiers(old.get(CLIENTS),"Original policy client IDs",clients=True)} if old else set()
+        for client in clients:
+            # Loaded overlaps can be edited/preserved through original row
+            # bindings; new or reassigned overlapping clients remain blocked.
+            retained=client in original_clients
+            if client in seen_clients and not (retained and seen_clients[client]):
+                raise ProviderError("Use each OAuth client in only one policy for new or reassigned client bindings.")
+            seen_clients[client]=retained
         if direction=="outbound" and len({scope.startswith("urn:opc:idm:") for scope in normalized[OUT[0]]})>1:
             raise ProviderError("Use one scope family per outbound policy.")
         if index is None:new_rows.append(normalized)
@@ -100,7 +125,11 @@ def prepare(adapter,environments,values,selections,mode,templates):
             if not isinstance(baseline,dict) or baseline.get("id")!=origin_id:
                 raise ProviderError("Load the selected trust before editing.",409)
             base,etag=adapter.selected(env,origin_id,baseline.get("issuer"),False,allow_impersonation=True)
-            if snapshot(base)!=snapshot(baseline):raise ProviderError("Trust changed since loading. Read it again before preparing.",409)
+            fresh_snapshot,loaded_snapshot=snapshot(base),snapshot(baseline)
+            if fresh_snapshot!=loaded_snapshot:
+                fields=sorted(key for key in fresh_snapshot.keys()|loaded_snapshot.keys()
+                              if (key in fresh_snapshot)!=(key in loaded_snapshot) or fresh_snapshot.get(key)!=loaded_snapshot.get(key))
+                raise ProviderError("Trust changed since loading. Read it again before preparing. Changed fields: "+", ".join(fields)+".",409)
         elif baseline is not None:
             raise ProviderError("A new trust cannot include an existing trust snapshot.")
         if template_id and name==base.get("name"):raise ProviderError("Give the duplicate a new trust name.")
@@ -111,7 +140,9 @@ def prepare(adapter,environments,values,selections,mode,templates):
         desired={"schemas":[SCHEMA],"name":name,"issuer":issuer,"active":common["active"],"type":"JWT","idJagEnabled":True}
         description=bounded(common["description"],"description")
         if description:desired["description"]=description
-        desired["idJagClients"]=policies(edit["rows"],edit["indices"],base,direction)
+        # Row indices belong to the loaded baseline, not a reordered fresh GET.
+        # The complete baseline has already been compared with authoritative data.
+        desired["idJagClients"]=policies(edit["rows"],edit["indices"],baseline,direction)
         oauth_mode=common["oauthMode"]
         if oauth_mode=="policies":
             # Only selected-direction clients; other existing OAuth clients are retained on edit.

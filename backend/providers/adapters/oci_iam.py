@@ -7,7 +7,7 @@ from urllib.parse import quote
 from uuid import uuid5, NAMESPACE_URL
 from backend.providers import client
 from backend.providers.adapters import _oci_source as oci_source
-from backend.providers.adapters import _directional_trust, _trust_capabilities, _service_users, _trust_results
+from backend.providers.adapters import _directional_trust, _trust_capabilities, _service_users, _trust_results, _idjag_put
 from backend.providers.errors import ProviderError
 from backend.shared.urls import https_url
 
@@ -201,6 +201,14 @@ class OciIamAdapter:
         return entries
 
     def prepare(self, environments, values, selections,mode="both",templates=None):
+        fields, operations = self._prepare(environments, values, selections, mode, templates)
+        for operation in operations:
+            if operation["method"]=="PATCH" and not operation.get("capability"):
+                _idjag_put.prepare(environments[operation["role"]], operation, trust_view,
+                                   _directional_trust.snapshot, _directional_trust.fingerprint)
+        return fields, operations
+
+    def _prepare(self, environments, values, selections,mode="both",templates=None):
         if isinstance(values,dict) and "serviceUserCreate" in values:
             return _service_users.prepare(environments,values,selections,mode,templates or {})
         if isinstance(values,dict) and "capabilityEdit" in values:
@@ -272,6 +280,8 @@ class OciIamAdapter:
         return fields, operations
 
     def preflight(self, env, operation):
+        if operation["method"]=="PUT":
+            return _idjag_put.preflight(self, env, operation, _directional_trust.fingerprint)
         if operation.get("kind")=="service-user-create":
             return _service_users.preflight(env,operation)
         if "direction" in operation:
@@ -299,7 +309,7 @@ class OciIamAdapter:
             return {"state":"applied","trustId":operation["trustId"],"requestId":request_id,
                     "writeResult":{"providerResponse":{},"verification":{"state":"not_applicable","fields":[]}}}
         actual_id, observation = _trust_results.observe_write(env,operation,result,request_id,TRUST_ATTRIBUTES,trust_view)
-        policy_patch=operation["method"]=="PATCH" and any(
+        policy_patch=operation["method"]=="PUT" or operation["method"]=="PATCH" and any(
             change.get("path", "").split("[",1)[0]=="idJagClients" for change in operation["body"].get("Operations",[]))
         return {"state":"applied","trustId":actual_id,"requestId":request_id,"writeResult":observation,
                 **({"policyVerification":"matched"} if policy_patch else {})}

@@ -1,8 +1,8 @@
 // Service-user administration is separate from trust drafts; all state stays in page memory.
-import {$} from '../dom.js';
+import {$,setTone} from '../dom.js';
 let config;
 const operationId='service-user-create';
-const stateFor=entry=>entry.serviceUsersState||(entry.serviceUsersState={users:[],loaded:false,createOpen:false,name:'',plan:null,ack:false,busy:false,status:'Load service users explicitly. Creation requires Identity Domain Administrator.',outcome:null,needsRead:false,revision:0});
+const stateFor=entry=>entry.serviceUsersState||(entry.serviceUsersState={users:[],loaded:false,createOpen:false,name:'',plan:null,ack:false,busy:false,browsing:false,resultVisible:false,status:'',outcome:null,needsRead:false,revision:0});
 function node(tag,text){const element=document.createElement(tag);if(text!==undefined)element.textContent=text;return element;}
 export function configureServiceUsers(options){config=options;}
 export function serviceUserStatus(){return config?.current()?.serviceUsersState?.status||'Load service users from the active domain to populate this selector.';}
@@ -12,15 +12,35 @@ export function serviceUserOptions(){
 }
 export function renderServiceUsers(){
   const entry=config.current(),s=entry?stateFor(entry):null;
-  $('#serviceUserCreateForm').hidden=!s?.createOpen;
+  const screen=s?.browsing?'browse':s?.resultVisible?'result':s?.createOpen&&s?.plan?.state==='prepared'?'review':s?.createOpen?'edit':'browse';
+  $('#serviceUserBrowse').hidden=screen!=='browse';
+  $('#backToServiceUsers').hidden=screen==='browse'||screen==='result';
+  $('#serviceUserCreateForm').hidden=screen!=='edit';
+  $('#serviceUserReview').hidden=screen!=='review';
+  $('#serviceUserResult').hidden=screen!=='result';
+  $('#serviceUserStep').textContent=screen==='browse'?'':'Browse → '+(screen==='edit'?'Create':screen==='review'?'Review':'Result');
+  $('#resumeServiceUser').hidden=screen!=='browse'||!s?.createOpen&&!s?.resultVisible;
+  $('#resumeServiceUser').textContent=s?.resultVisible?'View creation result':s?.plan?.state==='prepared'?'Resume review':'Resume creation draft';
+  const browse=()=>{if(!s||config.busy())return;if(s.busy){s.revision++;s.plan=null;s.status='Draft retained. Resume when ready.';}s.browsing=true;s.ack=false;renderServiceUsers();};
+  $('#backToServiceUsers').onclick=$('#serviceUserResultBack').onclick=browse;
+  $('#backToServiceUsers').disabled=Boolean(config.busy());
+  $('#serviceUserResultBack').disabled=Boolean(config.busy());
+  $('#resumeServiceUser').onclick=()=>{if(!s||config.busy())return;s.browsing=false;renderServiceUsers();};
   $('#newServiceUser').disabled=Boolean(s?.busy)||Boolean(config.busy())||Boolean(s?.needsRead);
   $('#cancelServiceUserCreate').disabled=Boolean(config.busy());
   $('#serviceUserName').value=s?.name||'';
   $('#serviceUserName').disabled=!entry||!config.matches()||Boolean(s?.busy)||Boolean(config.busy());
   $('#serviceUserListDomain').textContent=entry?'Service users for '+entry.origin:'No active domain.';
-  $('#serviceUserStatus').textContent=s?.status||'Enter a domain and admin token, then load service users or prepare creation.';
+  $('#serviceUserStatus').textContent=screen==='result'&&!s?.busy&&s?.outcome?.state==='complete'?'':s?.status||(entry?'':'Enter a domain and admin token to begin.');
+  $('#serviceUserListDomain').hidden=screen!=='browse';
   $('#serviceUserOutcome').textContent=s?.outcome?JSON.stringify(s.outcome,null,2):'';
-  $('#serviceUserReview').hidden=!s?.createOpen||!s?.plan;
+  const reviewSummary=$('#serviceUserReviewSummary');reviewSummary.replaceChildren();
+  for(const [label,value] of [['Domain',entry?.origin||'Not set'],['Username',s?.name||''],['Operation','Create service user']])reviewSummary.append(node('dt',label),node('dd',value));
+  $('#serviceUserOutcomeDetails').hidden=!s?.outcome;
+  const complete=s?.outcome?.state==='complete',creating=Boolean(s?.busy)&&Boolean(config.busy());
+  $('#serviceUserResultHeading').textContent=creating?'Creating service user…':complete?'Service user created':'Creation needs reconciliation';
+  setTone($('#serviceUserResultHeading'),creating?'neutral':complete?'success':'unknown');
+  $('#serviceUserResultSummary').textContent=creating?'Waiting for the reviewed operation. Do not retry.':complete?'Load service users to refresh the list. No trust was changed.':'Load service users and check the saved state before preparing again. No automatic retry will be sent.';
   $('#serviceUserJson').textContent=s?.plan?JSON.stringify(s.plan.operations,null,2):'';
   $('#serviceUserAck').checked=Boolean(s?.ack);
   const stale=s?.plan&&(s.planToken!==entry.token||s.planOrigin!==entry.origin||!config.matches());
@@ -30,9 +50,9 @@ export function renderServiceUsers(){
   const tbody=$('#serviceUserRows');tbody.replaceChildren();
   for(const user of s?.users||[]){const row=node('tr');row.append(node('td',user.userName),node('td',user.id),node('td',user.active?'Yes':'No'));tbody.append(row);}
   if(!s?.users.length){const row=node('tr'),cell=node('td',s?.loaded?'No service users found.':'Service users have not been loaded.');cell.colSpan=3;row.append(cell);tbody.append(row);}
-  $('#serviceUserName').oninput=()=>{if(!entry||s.busy)return;s.name=$('#serviceUserName').value;s.plan=null;s.ack=false;s.revision++;renderServiceUsers();};
+  $('#serviceUserName').oninput=()=>{if(!entry||s.busy)return;s.name=$('#serviceUserName').value;s.plan=null;s.ack=false;s.resultVisible=false;s.revision++;renderServiceUsers();};
   $('#serviceUserAck').onchange=()=>{if(!s)return;s.ack=$('#serviceUserAck').checked;renderServiceUsers();};
-  $('#cancelServiceUserReview').onclick=()=>{if(!s||s.busy)return;s.plan=null;s.ack=false;s.revision++;renderServiceUsers();};
+  $('#cancelServiceUserReview').onclick=()=>{if(!s||s.busy)return;s.plan=null;s.ack=false;s.resultVisible=false;s.revision++;renderServiceUsers();};
   $('#newServiceUser').onclick=startServiceUserCreate;
   $('#cancelServiceUserCreate').onclick=cancelServiceUserCreate;
   $('#loadServiceUsers').onclick=loadServiceUsers;
@@ -43,19 +63,19 @@ export function startServiceUserCreate(){
   if(config.busy())return;
   const entry=config.activate();if(!entry||!config.matches())return;
   const s=stateFor(entry);if(s.busy||s.needsRead)return;
-  s.createOpen=true;renderServiceUsers();$('#serviceUserName').focus();
+  s.createOpen=true;s.browsing=false;s.resultVisible=false;renderServiceUsers();$('#serviceUserName').focus();
 }
 export function cancelServiceUserCreate(){
   const entry=config.current();if(!entry||config.busy())return;
   const s=stateFor(entry);
   if(s.name.trim()&&!confirm('Discard the unsaved service-user creation draft?'))return;
-  s.createOpen=false;s.name='';s.plan=null;s.ack=false;s.revision++;
+  s.createOpen=false;s.name='';s.plan=null;s.ack=false;s.browsing=false;s.resultVisible=false;s.revision++;
   renderServiceUsers();
 }
 function context(activate=false){
   if(config.busy())return null;
   const entry=activate?config.activate():config.current();
-  if(!entry||!config.matches()||!entry.token){$('#serviceUserStatus').textContent='Enter a domain-bound administrative token first.';return null;}
+  if(!entry||!config.matches()||!entry.token){$('#domainAccess').open=true;$('#serviceUserStatus').textContent='Enter a domain-bound administrative token first.';return null;}
   return entry;
 }
 const environment=entry=>({domainUrl:entry.origin,accessToken:entry.token});
@@ -77,14 +97,14 @@ export async function prepareServiceUser(){
   try{
     const plan=await config.send('prepare',{operationId,mode:'source',environments:{source:environment(entry)},fields:{serviceUserCreate:{userName:s.name}},trustIds:{}});
     if(s.revision!==revision||entry.token!==token)return;
-    s.plan=plan;s.planToken=token;s.planOrigin=entry.origin;s.status='Review the domain and complete request, then acknowledge creation. No permissions or memberships are assigned.';
+    s.plan=plan;s.browsing=false;s.resultVisible=false;s.planToken=token;s.planOrigin=entry.origin;s.status='Review the domain and complete request, then acknowledge creation. No permissions or memberships are assigned.';
   }catch(error){if(s.revision===revision)s.status=error.message;}
   finally{s.busy=false;if(entry===config.current())renderServiceUsers();}
 }
 export async function applyServiceUser(){
   const entry=context();if(!entry)return;const s=stateFor(entry),plan=s.plan;
   if(s.busy||!s.createOpen||!s.ack||plan?.state!=='prepared'||s.planToken!==entry.token||s.planOrigin!==entry.origin)return;
-  s.busy=true;s.needsRead=true;config.setBusy(true);s.status='Creating reviewed service user…';renderServiceUsers();
+  s.busy=true;s.needsRead=true;s.resultVisible=true;s.browsing=false;s.outcome=null;config.setBusy(true);s.status='Creating reviewed service user…';renderServiceUsers();
   try{
     const result=await config.send('apply',{operationId,mode:'source',planId:plan.id,environments:{source:environment(entry)}});
     s.plan=result;s.outcome=result;s.ack=false;

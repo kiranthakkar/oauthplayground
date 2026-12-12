@@ -57,7 +57,8 @@ class CapabilityTests(unittest.TestCase):
         self.payload['fields']={'trustEdits':{'source':inbound}}
         plan=self.prepare();operation=plan['operations'][0]
         self.assertEqual(operation['after']['subjectType'],'User')
-        self.assertTrue(all(change['path']!='subjectType' for change in operation['body']['Operations']))
+        self.assertEqual(operation['method'],'PUT')
+        self.assertEqual(operation['body']['subjectType'],'User')
         self.assertIn('jwt-oauth',capabilities.classify(operation['after']))
         self.assertEqual(self.apply(plan)['state'],'complete')
         for key,value in protected.items():

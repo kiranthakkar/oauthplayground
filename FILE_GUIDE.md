@@ -272,3 +272,6 @@ The active OCI UI has one domain session selector and four explicit Playground t
 - `backend/oauth/authorization_context.py`: bounded expiring relay-memory credentials for sign-in, refresh and explicitly handed-off requests bound to the original connection; browser references contain no secret.
 - `backend/providers/adapters/_trust_results.py`: separates reviewed trust requests from provider responses and saved read-back projections; verifies reviewed fields and retains uncertain outcomes.
 - `tests/test_authorization_context.py`, `tests/test_relay_limits.py`, `tests/test_trust_results.py`: synthetic credential lifecycle, local-origin, size-limit and review/response/read-back consistency regressions.
+
+- `backend/providers/adapters/_idjag_put.py`: complete ID-JAG trust/schema reads, recursive writable-field preservation, reviewed PUT construction and full preflight checks; private backend helper.
+- `tests/test_idjag_put.py`: synthetic client additions, complete request preservation, schema/version conflicts and PUT read-back/uncertainty regressions.

@@ -171,44 +171,53 @@
         </section>
       </section>
       <section id="providerWorkspace" aria-labelledby="providerHeading" hidden>
- <div class="section-heading"><div><h2 id="providerHeading">Trust configuration</h2><p class="sub">Choose a capability and domain, then review changes before applying.</p></div><button type="button" class="secondary" id="loadProviderTools">Reload tools</button></div>
+ <div class="section-heading"><div><h2 id="providerHeading">Trust configuration</h2></div><details class="provider-help"><summary>About provider tools</summary><p class="hint" id="providerDescription"></p></details><button type="button" class="secondary compact-action" id="loadProviderTools">Reload tools</button></div>
  <div class="fields wizard-settings"><label id="wizardSettings" hidden>Setup<select id="providerSetupMode"><option value="source">Single domain</option></select></label></div>
- <p class="hint" id="providerDescription"></p>
  <nav class="wizard-tabs" id="trustWizardTabs" aria-label="Trust setup steps" hidden><button type="button" class="secondary" id="wizardSourceTab">1 · Source</button><button type="button" class="secondary" id="wizardTargetTab">2 · Target</button><button type="button" class="secondary" id="wizardReviewTab">3 · Review</button></nav>
  <p class="hint provider-status" role="status" aria-live="polite" id="providerStatus">Open provider tools to begin.</p>
 <section id="singleDomainWorkspace" hidden>
- <div class="trust-capability-heading"><h2 id="trustCapabilityHeading">ID-JAG outbound</h2><p class="hint" id="trustCapabilityDescription"></p></div>
- <details class="trust-domain-access" open><summary>Domain and administrative access</summary>
+ <details class="trust-domain-access" id="domainAccess" open><summary><span id="domainAccessName">Domain and administrative access</span><span id="domainAccessToken" class="hint">No active domain</span><span class="domain-access-change">Change</span></summary>
  <div class="fields">
-  <label class="full">Domain sessions — this page only<select id="trustDomainSession"><option value="">New domain…</option></select></label>
+  <label class="full">Domain sessions — this page only<select id="trustDomainSession" aria-describedby="domainSessionHint"><option value="">New domain…</option></select><span class="hint" id="domainSessionHint">Sessions stay in this page; reload clears tokens and drafts.</span></label>
   <label>Domain URL<input id="adminDomainUrl" type="url" autocomplete="off" placeholder="https://your-domain.identity.oraclecloud.com"></label>
   <label>Admin access token<input id="domainAdminToken" type="password" autocomplete="off" spellcheck="false"></label>
  </div>
- <p class="hint">Tokens and drafts stay in this page. Load trusts reads the provider; Create new trust opens a local draft.</p>
- <details><summary>About domain sessions</summary><p class="hint">Typing sends no requests and never transfers a token to another domain. Selecting a cached domain restores its draft. Reloading this page clears administrative tokens and drafts.</p></details>
- <div class="row"><button type="button" class="secondary" id="getDomainAdminToken">Get admin token via Playground →</button><button type="button" class="primary" id="loadDomainTrusts">Load trusts</button><button type="button" class="secondary" id="clearDomainToken">Clear access token</button></div>
- <p class="hint provider-status" id="domainStatus" role="status" aria-live="polite">Choose a domain or bring an access token from Playground.</p>
+ <div class="row"><button type="button" class="secondary" id="getDomainAdminToken">Get admin token via Playground →</button><button type="button" class="secondary" id="clearDomainToken">Clear access token</button><button type="button" class="secondary" id="closeDomainAccess">Done</button></div>
  </details>
+ <p class="hint provider-status" id="domainStatus" role="status" aria-live="polite">Choose a domain or bring an access token from Playground.</p>
+ <div class="trust-capability-heading"><h2 id="trustCapabilityHeading">ID-JAG outbound</h2><p class="hint" id="trustCapabilityDescription"></p></div>
  <div id="domainTrustContent">
- <label class="check-label"><input type="checkbox" id="showAllDomainTrusts"> Include all trusts</label><p class="hint" id="domainTrustFilterStatus">Filter: ID-JAG enabled.</p>
+ <section id="domainTrustBrowse">
+ <div class="section-heading"><div class="row"><button type="button" class="secondary" id="loadDomainTrusts">Load trusts</button><label class="check-label"><input type="checkbox" id="showAllDomainTrusts"> Include all trusts</label></div><button type="button" class="primary" id="newDomainTrust">Create new trust</button></div>
+ <p class="hint" id="domainTrustFilterStatus">Filter: ID-JAG enabled.</p>
  <div class="trust-table-scroll"><table class="trust-table"><thead><tr><th>Trust name</th><th>Issuer</th><th>Active</th><th>Capabilities</th></tr></thead><tbody id="domainTrustRows"><tr><td colspan="4">Load trusts or create a new trust.</td></tr></tbody></table></div>
- <div class="row trust-actions"><button type="button" class="secondary" id="newDomainTrust">Create new trust</button><button type="button" class="secondary" id="editDomainTrust">Edit selected trust</button><button type="button" class="secondary" id="duplicateDomainTrust">Duplicate as new</button><button type="button" class="secondary danger" id="deleteDomainTrust">Delete selected trust</button></div>
+ <button type="button" class="secondary" id="resumeDomainTrust" hidden>Resume draft</button>
+ </section>
+ <div id="domainTrustDetail" hidden>
+ <button type="button" class="secondary back-action" id="backToDomainTrusts">← Back to trusts</button>
+ <p class="hint workflow-step" id="domainTrustStep"></p>
+ <div class="row trust-actions" id="domainTrustViewActions"><button type="button" class="primary" id="editDomainTrust">Edit selected trust</button><button type="button" class="secondary" id="duplicateDomainTrust">Duplicate as new</button><button type="button" class="secondary danger" id="deleteDomainTrust">Delete selected trust</button></div>
  <div id="domainEditorSlot"></div>
- <div class="row"><button type="button" class="primary" id="reviewDomainTrust">Review changes →</button><button type="button" class="secondary" id="cancelDomainTrust" hidden>Cancel</button><button type="button" class="secondary" id="clearDomainTrust" hidden>Clear selection</button></div>
+ <div class="row trust-form-actions"><button type="button" class="primary" id="reviewDomainTrust">Review changes →</button><button type="button" class="secondary" id="cancelDomainTrust" hidden>Cancel</button><button type="button" class="secondary" id="clearDomainTrust" hidden>Clear selection</button></div>
+ </div>
  </div>
  <section id="serviceUsersPanel" hidden>
- <h3>Service users</h3><p class="hint">Non-interactive identities for user impersonation. Creation requires Identity Domain Administrator. No passwords, memberships or permissions are assigned here.</p>
- <p id="serviceUserListDomain" class="hint"></p><button type="button" class="secondary" id="loadServiceUsers">Load / refresh service users</button>
+ <p id="serviceUserListDomain" class="hint"></p>
+ <section id="serviceUserBrowse"><div class="section-heading"><button type="button" class="secondary" id="loadServiceUsers">Load / refresh service users</button><button type="button" class="primary" id="newServiceUser">Create new service user</button></div>
  <div class="trust-table-scroll"><table class="trust-table"><thead><tr><th>Username</th><th>User ID</th><th>Active</th></tr></thead><tbody id="serviceUserRows"></tbody></table></div>
- <div class="row trust-actions"><button type="button" class="secondary" id="newServiceUser">Create new service user</button></div>
+ <button type="button" class="secondary" id="resumeServiceUser" hidden>Resume creation draft</button></section>
+ <button type="button" class="secondary back-action" id="backToServiceUsers" hidden>← Back to service users</button>
+ <p id="serviceUserStep" class="hint workflow-step"></p>
  <section id="serviceUserCreateForm" class="trust-draft" hidden>
- <h4>Create new service user</h4>
+ <h3>Create new service user</h3><p class="hint">No passwords, memberships or permissions are assigned.</p>
  <div class="fields"><label>Username<input id="serviceUserName" autocomplete="off" maxlength="255"></label></div>
- <div class="row"><button type="button" class="primary" id="reviewServiceUser">Review creation →</button><button type="button" class="secondary" id="cancelServiceUserCreate">Cancel</button></div>
+ <div class="row trust-form-actions"><button type="button" class="primary" id="reviewServiceUser">Review creation →</button><button type="button" class="secondary" id="cancelServiceUserCreate">Cancel</button></div>
  </section>
  <p id="serviceUserStatus" role="status" aria-live="polite" class="hint"></p>
- <section id="serviceUserReview" hidden><h4>Review service-user creation</h4><pre id="serviceUserJson" class="token-value"></pre><label class="check-label"><input type="checkbox" id="serviceUserAck"> I reviewed the domain and request and want to create this service user.</label><div class="row"><button type="button" class="primary" id="applyServiceUser" disabled>Create reviewed service user</button><button type="button" class="secondary" id="cancelServiceUserReview">Cancel review</button></div></section>
- <details><summary>Last creation outcome</summary><pre id="serviceUserOutcome" class="token-value"></pre></details>
+ <section id="serviceUserReview" hidden><h3>Review service-user creation</h3><dl id="serviceUserReviewSummary" class="trust-summary"></dl><p class="hint">Creates one service user. No permissions, memberships or trust changes.</p><details><summary>Technical details · full JSON request</summary><pre id="serviceUserJson" class="token-value"></pre></details><div class="trust-form-actions"><label class="check-label"><input type="checkbox" id="serviceUserAck"> I reviewed the domain and request and want to create this service user.</label><div class="row"><button type="button" class="primary" id="applyServiceUser" disabled>Create reviewed service user</button><button type="button" class="secondary" id="cancelServiceUserReview">← Back to edit</button></div></div></section>
+ <section id="serviceUserResult" hidden><h3 id="serviceUserResultHeading">Creation result</h3><p class="hint" id="serviceUserResultSummary"></p><div class="row trust-form-actions"><button type="button" class="primary" id="serviceUserResultBack">Back to service users</button></div></section>
+ <details id="serviceUserOutcomeDetails" hidden><summary>Technical details · last creation outcome</summary><pre id="serviceUserOutcome" class="token-value"></pre></details>
+ <details class="provider-help"><summary>About service users</summary><p class="hint">Non-interactive identities for user impersonation. Creation requires Identity Domain Administrator. Load users explicitly; selecting one in a trust edits only its draft.</p></details>
  </section>
 </section>
 <div id="legacyProviderWorkspace" hidden>
@@ -283,9 +292,9 @@
   <label>oauthClients — top-level list<select id="trustEdit_oauthMode"><option value="policies">Use policy clients (retain existing clients)</option><option value="custom">Custom list — enter client IDs manually</option><option value="omit">Omit optional field</option></select></label>
   <label>oauthClients<textarea id="trustEdit_oauthClients"></textarea><span class="hint" id="trustOauthHint">Custom list sets this top-level array to the IDs you enter. It does not create clients. ID-JAG authorization uses idJagClients and its nested client lists.</span></label>
  </div>
- <section id="trustIdJagPolicies"><h4>idJagClients</h4><p class="hint" id="trustPolicyIntro">Required for inbound and outbound. Each row is one idJagClients entry. Inbound requires both idJagOauthClientIds (target clients) and inboundIdJagCrossDomainClientId (source clients) in the same entry. idJagOauthClientIds lists source callers for outbound issuance and target redeeming clients for inbound. inboundIdJagCrossDomainClientId lists accepted source clients for inbound and is greyed out in outbound mode. A row may contain both policies; editing its client list can affect both uses.</p>
+ <section id="trustIdJagPolicies"><h4>idJagClients</h4><details class="provider-help"><summary>About client policies</summary><p class="hint" id="trustPolicyIntro">Required for inbound and outbound. Each row is one idJagClients entry. Inbound requires both idJagOauthClientIds (target clients) and inboundIdJagCrossDomainClientId (source clients) in the same entry. idJagOauthClientIds lists source callers for outbound issuance and target redeeming clients for inbound. inboundIdJagCrossDomainClientId lists accepted source clients for inbound and is greyed out in outbound mode. A row may contain both policies; editing its client list can affect both uses.</p></details>
  <div id="trustPolicyRows"></div><button type="button" class="secondary" id="addTrustPolicy">Add policy row</button></section>
- <p class="hint" id="trustKeyHint"></p>
+ <details class="provider-help"><summary>About verification keys</summary><p class="hint" id="trustKeyHint"></p></details>
  <div class="fields">
   <label>Trust public key configuration<select id="trustEdit_keyMethod"><option value="none">Not configured</option><option value="endpoint">Public-key endpoint</option><option value="certificate">Public X.509 certificate</option></select></label>
   <label>Public-key endpoint<input id="trustEdit_publicKeyEndpoint" type="url" autocomplete="off"></label>
@@ -298,13 +307,12 @@
  <details><summary>Saved trust JSON (read-only)</summary><pre id="directionalSavedJson" class="token-value"></pre></details>
  <details><summary>Trust schema and shared settings</summary><p class="hint">Schema: urn:ietf:params:scim:schemas:oracle:idcs:IdentityPropagationTrust. This form edits the selected capability and common fields. Existing settings outside this form’s scope are preserved.</p></details>
 </section>
- <section id="providerReviewStep" class="wizard-step" hidden><h3>Review and apply</h3><p class="hint">Expand proposed changes, check the domain and direction, then apply the reviewed plan.</p><button type="button" class="secondary" id="prepareProviderPlan" disabled>Refresh preview</button>
- <section class="provider-review" id="providerReview" hidden><p class="hint" id="providerPlanSummary"></p><p class="hint" id="providerPlanNotice"></p><div id="providerPlanOperations"></div><label class="check-label"><input type="checkbox" id="providerReviewAck"> I reviewed the selected domain changes.</label><button type="button" class="primary" id="applyProviderPlan" disabled>Apply reviewed trust changes</button></section>
+ <section id="providerReviewStep" class="wizard-step" hidden><h3 id="providerReviewHeading">Review trust changes</h3><p class="hint" id="providerReviewIntro">Check the domain and changes before applying.</p><button type="button" class="secondary" id="prepareProviderPlan" disabled>Refresh preview</button>
+ <section class="provider-review" id="providerReview" hidden><details id="providerPlanMetadata"><summary>Plan details</summary><p class="hint" id="providerPlanSummary"></p></details><p class="hint" id="providerPlanNotice"></p><div id="providerPlanOperations"></div><div id="providerReviewApproval" class="trust-form-actions"><label class="check-label"><input type="checkbox" id="providerReviewAck"> I reviewed the selected domain changes.</label><button type="button" class="primary" id="applyProviderPlan" disabled>Apply reviewed trust changes</button></div></section>
  <div class="row"><button type="button" class="secondary" id="reviewBack">← Back to settings</button><button type="button" class="secondary" id="cancelDomainReview" hidden>Cancel</button></div></section>
  <div id="providerFields" hidden></div>
  <button type="button" id="readProviderConfig" hidden>Read configured domains</button><button type="button" id="clearAdminCredentials" hidden>Clear pasted tokens</button>
  <details class="provider-section"><summary>Administrative results · this page only</summary><pre class="token-value" id="providerAdminHistory">No changes applied.</pre></details>
- <button type="button" class="secondary" id="backToPlayground">Open Playground →</button>
  </section>
     </div>
   </div>

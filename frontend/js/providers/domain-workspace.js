@@ -29,7 +29,7 @@ function saveCurrent(capture=true){
   entry.action=config.wizard.actions.source;
   entry.template=config.wizard.templates.source;
   entry.showAll=$('#showAllDomainTrusts').checked;
-  if(config.focused){entry.views||={};entry.views[entry.capability||domainState.capability]={draft:clone(entry.draft),action:entry.action,template:entry.template,showAll:entry.showAll,selected:clone(entry.selected),refreshTrust:entry.refreshTrust||null};}
+  if(config.focused){entry.views||={};entry.views[entry.capability||domainState.capability]={draft:clone(entry.draft),action:entry.action,template:entry.template,showAll:entry.showAll,selected:clone(entry.selected),refreshTrust:entry.refreshTrust||null,browsing:Boolean(entry.browsing)};}
 }
 function invalidate(){
   domainState.revision++;config.invalidate();renderDomainActions();
@@ -45,7 +45,7 @@ function renderSessions(){
   }
   select.value=domainState.active||'';
 }
-const emptyView=()=>({draft:null,action:'create',template:'',selected:null,showAll:false,refreshTrust:null});
+const emptyView=()=>({draft:null,action:'create',template:'',selected:null,showAll:false,refreshTrust:null,browsing:false});
 export function activateTrustDomain(origin,token,destination){
   origin=domainOrigin(origin);saveCurrent();
   const key=sessionKey(origin);let entry=domainState.sessions.get(key);
@@ -75,10 +75,11 @@ export function activateTrustDomain(origin,token,destination){
     directionalAction('source','view',entry.refreshTrust);
     entry.draft=clone(directionalState.drafts.source);entry.action='view';entry.refreshTrust=null;
   }
-  renderCapabilityNav();renderSessions();showDomainEditor();renderDomainTrusts();status(entry.status);message('Active domain: '+entry.origin+'. Read trusts or review your draft when ready.');
+  $('#domainAccess').open=!entry.token;
+  renderCapabilityNav();renderSessions();showDomainEditor();renderDomainTrusts();status(entry.status);message('');
 }
 function newDomain(){
-  saveCurrent();domainState.active=null;invalidate();
+  saveCurrent();domainState.active=null;invalidate();$('#domainAccess').open=true;
   $('#adminDomainUrl').value='';$('#domainAdminToken').value='';
   $('#showAllDomainTrusts').checked=false;
   restoreDirectionalDraft('source',null);
@@ -91,6 +92,8 @@ export function configureSingleDomain(options){
   $('#legacyProviderWorkspace').hidden=options.enabled;
   $('#wizardSettings').hidden=options.enabled;$('#trustWizardTabs').hidden=options.enabled;
   $('#cancelDomainReview').hidden=!options.enabled;
+  $('#providerHeading').hidden=options.enabled;
+  $('#prepareProviderPlan').hidden=options.enabled;
   if(!options.enabled)return;
   configureServiceUsers({current,matches:activeMatches,activate:activateEnteredDomain,send:config.send,
     busy:()=>config.state.busy,setBusy:value=>{config.state.busy=value;renderDomainActions();},
@@ -118,6 +121,9 @@ export function configureSingleDomain(options){
     saveCurrent();selectFlow('twoleg');
     setStatus('Client Credentials ready. Review the connection and scopes, request a token, then Use token → Trust Configuration. No request has been sent.');
   };
+  $('#closeDomainAccess').onclick=()=>{$('#domainAccess').open=false;};
+  $('#backToDomainTrusts').onclick=()=>{const entry=current();if(!entry||domainState.running?.kind==='apply')return;saveCurrent();entry.browsing=true;entry.revision++;invalidate();saveCurrent(false);renderDomainActions();};
+  $('#resumeDomainTrust').onclick=()=>{const entry=current();if(!entry)return;entry.browsing=false;saveCurrent(false);showDomainEditor();};
   $('#loadDomainTrusts').onclick=readDomainTrusts;
   $('#showAllDomainTrusts').onchange=()=>{
     const entry=current();if(entry)entry.showAll=$('#showAllDomainTrusts').checked;
@@ -134,7 +140,10 @@ export function configureSingleDomain(options){
   $('#cancelDomainTrust').onclick=cancelDomainTrust;
   $('#clearDomainTrust').onclick=clearDomainTrust;
   $('#cancelDomainReview').onclick=cancelDomainTrust;
-  $('#reviewBack').onclick=showDomainEditor;
+  $('#reviewBack').onclick=()=>{
+    const entry=current();if(entry&&config.state.plan?.state!=='prepared'){entry.browsing=true;saveCurrent(false);}
+    showDomainEditor();renderDomainTrusts();
+  };
   if(domainState.active&&!domainState.active.startsWith(config.providerId()+'|'))newDomain();
   renderCapabilityNav();renderSessions();showDomainEditor();renderDomainTrusts();
 }
@@ -164,6 +173,24 @@ export function renderDomainActions(){
   $('#clearDomainTrust').disabled=!ready||applying;
   $('#cancelDomainReview').disabled=applying;
   $('#cancelDomainReview').hidden=!canCancel||config.state.plan?.state!=='prepared';
+  renderDomainPresentation();
+}
+// Presentation state is independent of the loaded selection, editable draft and plan.
+function renderDomainPresentation(){
+  const entry=current(),draft=directionalState.drafts.source,hasDetails=Boolean(entry?.selected||draft?.open);
+  const showing=hasDetails&&!entry?.browsing,editing=directionalReady('source');
+  $('#domainAccessName').textContent=entry&&activeMatches()?entry.origin:'Domain and administrative access';
+  $('#domainAccessToken').textContent=entry&&activeMatches()?(entry.token?'Access token available':'Access token needed'):'No active domain';
+  setTone($('#domainAccessToken'),entry&&activeMatches()&&entry.token?'success':'neutral');
+  $('#domainTrustBrowse').hidden=showing;
+  $('#domainTrustDetail').hidden=!showing;
+  $('#resumeDomainTrust').hidden=!hasDetails||showing;
+  $('#resumeDomainTrust').textContent=editing?'Resume draft':'View selected trust';
+  $('#domainEditorSlot').hidden=!showing;
+  $('#domainTrustViewActions').hidden=!showing||editing;
+  $('#reviewDomainTrust').hidden=!showing||!editing;
+  $('#domainTrustStep').textContent=editing?'Browse → Edit → Review → Result':'Saved trust · read-only';
+
 }
 export function showDomainEditor(){
   if(!domainState.enabled)return;
@@ -186,7 +213,8 @@ export function renderDomainTrusts(){
     const row=node('tr'),cell=node('td'),button=node('button',trust.name||trust.id);
     button.type='button';button.className='secondary';button.onclick=()=>{
       if(entry!==current()||!activeMatches()||config.state.busy||entry.requiresRead)return;
-      entry.selected=clone(trust);entry.requiresRead=false;
+      if(directionalReady('source')&&directionalHasUnsavedChanges('source')&&!confirm('Discard unsaved changes and select this trust?'))return;
+      entry.selected=clone(trust);entry.requiresRead=false;entry.browsing=false;
       directionalAction('source','view',trust);
       config.wizard.selected.source=entry.selected;
       entry.action='view';entry.template='';saveCurrent(false);showDomainEditor();
@@ -216,7 +244,9 @@ function activateEnteredDomain(){
 export function domainTrustAction(action){
   const entry=action==='create'?activateEnteredDomain():current();if(!entry||!activeMatches()||config.state.busy||entry.requiresRead)return;
   if(action!=='create'&&(!entry.selected||entry.requiresRead))return;
+  if(action==='create'&&directionalReady('source')&&directionalHasUnsavedChanges('source')&&!confirm('Discard the current unsaved trust draft and create a new trust?'))return;
   if(action==='create')entry.selected=null;
+  entry.browsing=false;
   directionalAction('source',action,entry.selected);
   config.wizard.selected.source=entry.selected;
   entry.action=action;entry.template=action==='duplicate'?entry.selected.id:'';
@@ -241,7 +271,7 @@ export function clearDomainTrust(){
   if(domainState.running?.kind==='apply'&&domainState.running.key===domainState.active)return;
   if(!entry.selected&&!directionalState.drafts.source?.open)return;
   if(directionalHasUnsavedChanges('source')&&!confirm('Discard unsaved changes in this form and clear it? Other drafts and the actual trust will not be changed.'))return;
-  entry.selected=null;entry.template='';entry.action='create';entry.refreshTrust=null;entry.revision++;
+  entry.selected=null;entry.template='';entry.action='create';entry.refreshTrust=null;entry.browsing=false;entry.revision++;
   config.wizard.selected.source=null;config.wizard.templates.source='';config.wizard.actions.source='create';
   $('#adminsourceTrust').value='';
   restoreDirectionalDraft('source',null);
@@ -253,8 +283,8 @@ export function clearDomainTrust(){
 function credentials(entry){return {domainUrl:entry.origin,accessToken:entry.token};}
 function requireEntry(){
   const entry=current();
-  if(!entry||!activeMatches()){status('Load trusts or Create new trust to activate the entered HTTPS address first.');return null;}
-  if(!entry.token){status('Enter an access token for this domain.');return null;}
+  if(!entry||!activeMatches()){$('#domainAccess').open=true;status('Load trusts or Create new trust to activate the entered HTTPS address first.');return null;}
+  if(!entry.token){$('#domainAccess').open=true;status('Enter an access token for this domain.');return null;}
   return entry;
 }
 export async function readDomainTrusts(){
@@ -352,9 +382,9 @@ function renderCapabilityNav(){
   }
   if(config.serviceUsers){
     container.append(node('h3','Supporting configuration'));
-    const users=node('button','Service users');users.id='serviceUsersNav';users.type='button';
+    const users=node('button','Service users');users.id='serviceUsersNav';users.type='button';users.className=domainState.section==='service-users'?'active':'';
     users.setAttribute('aria-pressed',String(domainState.section==='service-users'));
-    users.onclick=()=>{saveCurrent();domainState.section='service-users';renderCapabilityNav();showDomainEditor();};container.append(users);
+    users.onclick=()=>{saveCurrent();domainState.section='service-users';status('');renderCapabilityNav();showDomainEditor();};container.append(users);
   }
   const selected=(config.capabilities||[]).find(item=>item.id===domainState.capability);
   $('#trustCapabilityHeading').textContent=domainState.section==='service-users'?'Service users':selected?.label||'';
@@ -374,5 +404,5 @@ export function switchTrustCapability(capability){
     if(entry.refreshTrust){entry.selected=clone(entry.refreshTrust);config.wizard.selected.source=entry.selected;directionalAction('source','view',entry.refreshTrust);entry.draft=clone(directionalState.drafts.source);entry.action='view';entry.refreshTrust=null;}
   }else restoreDirectionalDraft('source',null);
   renderCapabilityNav();showDomainEditor();renderDomainTrusts();
-  status('Capability changed. Drafts are retained in this domain session; no request was sent.');
+  status(entry?.requiresRead?'Load trusts to reconcile the previous Apply before further changes.':'');
 }
