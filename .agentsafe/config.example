@@ -1,0 +1,6 @@
+# Example only. Prefer agentsafe init to create your own protected local config.
+[agentsafe]
+kms_provider = oci
+profile = DEFAULT
+crypto_endpoint = https://YOUR-VAULT-CRYPTO-ENDPOINT
+key_id = YOUR-KMS-KEY-OCID

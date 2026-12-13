@@ -15,7 +15,7 @@ class RelayLimitTests(RelayTestCase):
                 connection=http.client.HTTPConnection('127.0.0.1',self.http.server_port,timeout=3)
                 try:
                     connection.putrequest('POST','/api/token');connection.putheader('Content-Length',length)
-                    connection.putheader('Content-Type','application/json');connection.endheaders()
+                    connection.putheader('Content-Type','application/json');connection.putheader('Origin',self.base);connection.endheaders()
                     response=connection.getresponse();self.assertEqual(response.status,status);response.read()
                 finally:connection.close()
                 outgoing.assert_not_called()
@@ -34,7 +34,7 @@ class RelayLimitTests(RelayTestCase):
                 try:
                     connection.putrequest('POST','/api/token')
                     connection.putheader('Content-Length',str(len(raw)+(10 if incomplete else 0)))
-                    connection.putheader('Content-Type','application/json');connection.endheaders();connection.send(raw)
+                    connection.putheader('Content-Type','application/json');connection.putheader('Origin',self.base);connection.endheaders();connection.send(raw)
                     if incomplete:connection.sock.shutdown(socket.SHUT_WR)
                     response=connection.getresponse();self.assertEqual(response.status,400);response.read()
                 finally:connection.close()

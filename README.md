@@ -196,7 +196,7 @@ Unsaved flows work without configured AgentSafe storage. Saving/loading/deleting
   --key-id 'YOUR-KMS-KEY-OCID'
 ```
 
-Replace the placeholders and use your actual OCI profile name. This writes `.agentsafe/config`. The app requires `profile`, `crypto_endpoint` and `key_id`; it creates a secure empty `appconfig` store when configuration is valid and the store is absent.
+Replace the placeholders and use your actual OCI profile name. See [the sanitized configuration example](.agentsafe/config.example). Initialization writes your own `.agentsafe/config`. The app requires `profile`, `crypto_endpoint` and `key_id`; it creates a secure empty `appconfig` store when configuration is valid and the store is absent.
 
 | Local data | Contents and lifetime |
 | --- | --- |
@@ -207,9 +207,20 @@ Replace the placeholders and use your actual OCI profile name. This writes `.age
 | Browser session storage | Redacted trace history and pending authorization settings/opaque credential references; no typed client secret. |
 | Relay memory | Expiring review plans and connection-bound authorization credential contexts; restart loses these. |
 
-Treat the local storage files as machine-specific. This repository currently tracks `.agentsafe/config` and `appconfig`; `.gitignore` only ignores their lock files. Do not commit or share your local changes to these files. Cloned storage is not a substitute for your own OCI configuration/key access. Lock files coordinate storage writes and are not connection profiles.
+Treat the local storage files as machine-specific. `.agentsafe/config`, `appconfig`, `profiles.json` and their lock files are ignored by Git. Initialize your own configuration and let AgentSafe create the empty store; no actual profiles, secrets or encrypted connection blobs belong in a release. Removing previously tracked files preserves them on disk but does not remove old copies from Git history. Review historical copies before public sharing; coordinate any history rewrite with the repository owner. Lock files coordinate storage writes and are not connection profiles.
 
 Typed Authorization Code secrets are retained in bounded relay memory for the redirect: pending contexts expire after 15 minutes, and successful contexts after 12 hours of inactivity. Only an opaque reference is stored with callback settings. Expiry/restart requires new sign-in; saving a temporarily retained secret requires explicit reentry. Saved-profile secrets are never returned to the browser.
+
+## Local HTTP API boundary
+
+Run the app through its exact localhost or 127.0.0.1 origin and port. Every request
+requires a local Host header. API reads reject foreign origins and cross-site
+fetches; POST/DELETE requests require the app's exact Origin, and POST requests
+must use application/json. Provider administration additionally requires its CSRF
+header. These checks do not add permissive CORS. IDP callback navigation to the
+local app remains allowed. Manual curl/API callers must supply the matching
+Origin header for POST and DELETE. Server request logs omit query strings,
+including authorization codes and state.
 
 ## Traces and token handling
 
@@ -234,7 +245,7 @@ Persisted traces are always redacted. **Copy trace** follows the current reveal 
 - **ID-JAG update verification:** Updates now use full-resource PUT after a successful disposable-trust test, because OCI accepted earlier PATCH requests while retaining policies. ID-JAG inbound and outbound updates were confirmed working in live user testing. Preparation also requires full trust and schema reads to preserve settings safely. Read-back mismatches remain unknown and are never retried automatically.
 - **Shared-trust boundaries:** inbound ID-JAG preserves existing OAuth/UPST subject settings. UPST/User and RPST/Resource cannot be configured together by changing one trust's subject type. Further ID-JAG/RPST coexistence work is deferred.
 - **Temporary state:** full reload/sign-in navigation can lose unsaved drafts/results/admin tokens and browser keys. Pending authorization restores saved Source/Target profile selections after a valid callback; it does not persist every exchange draft. Generate workload keys after returning from sign-in.
-- **Storage:** encrypted profiles currently depend on OCI KMS/AgentSafe; there is no alternate local encryption backend. Local config/store files are tracked in this checkout and require care before commits.
+- **Storage:** encrypted profiles currently depend on OCI KMS/AgentSafe; there is no alternate local encryption backend. Local config/store files are ignored and excluded from new commits; earlier Git history may still contain historical copies.
 - **Authentication and testing:** no `private_key_jwt` client authentication yet; API testers are GET-only; no private-key import or SDK signer. External IAM permissions are still required for signed OCI API access.
 - **Diagnostics:** traces are bounded, redacted and omit the actual `/authorize` request/response. Token decoding is inspection only, not cryptographic verification.
 

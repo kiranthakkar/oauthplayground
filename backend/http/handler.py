@@ -35,6 +35,51 @@ class PlaygroundHandler(BaseHTTPRequestHandler):
         self.profiles = ProfileService(self.make_profile_store())
         super().__init__(*args, **kwargs)
 
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        try:
+            self.require_local_host()
+        except RequestBodyError as error:
+            self.close_connection = True
+            if self.command == "HEAD":
+                self.send_response(error.status)
+                self.end_headers()
+            else:
+                self.send_json(error.status, {"error": str(error)})
+            return False
+        return True
+
+    def require_local_host(self):
+        hosts = self.headers.get_all("Host", [])
+        allowed = {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}
+        if self.server.server_port == 80:
+            allowed.update({"127.0.0.1", "localhost"})
+        if len(hosts) != 1 or hosts[0] not in allowed:
+            raise RequestBodyError("Requests require the app's exact local loopback host.", 403)
+        return hosts[0]
+
+    def require_local_read(self):
+        host = self.require_local_host()
+        origins = self.headers.get_all("Origin", [])
+        if (len(origins) > 1 or origins and origins[0] != "http://" + host
+                or self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none")):
+            raise RequestBodyError("API reads require the app's local origin.", 403)
+
+    def log_request(self, code="-", size="-"):
+        # Query strings can contain callback codes, state or provider errors.
+        try:
+            path = urlsplit(getattr(self, "path", "")).path
+        except ValueError:
+            path = "[invalid path]"
+        if path.startswith("/api/profiles/"):
+            path = "/api/profiles/[id]"
+        self.log_message('"%s %s" %s %s', getattr(self, "command", "UNKNOWN"), path, str(code), str(size))
+
+    def log_error(self, format, *args):
+        # BaseHTTPRequestHandler errors may otherwise echo a raw request line.
+        self.log_message("HTTP request rejected; raw request details omitted.")
+
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
@@ -70,17 +115,14 @@ class PlaygroundHandler(BaseHTTPRequestHandler):
             raise RequestBodyError("A JSON object is required.")
         return payload
 
-    def require_local_origin(self):
-        host = self.headers.get("Host", "")
-        try:
-            url = urlsplit("http://"+host)
-            valid = url.hostname in ("127.0.0.1", "localhost") and url.port == self.server.server_port and url.netloc == host
-        except ValueError:
-            valid = False
-        if (not valid or self.headers.get("Origin") != "http://"+host
-                or self.headers.get("Sec-Fetch-Site") not in (None, "same-origin")
-                or self.headers.get_content_type() != "application/json"):
-            raise RequestBodyError("Authorization context requires the app's exact local JSON origin.", 403)
+    def require_local_origin(self, *, json_body=True):
+        host = self.require_local_host()
+        if (self.headers.get_all("Origin", []) != ["http://" + host]
+                or self.headers.get("Sec-Fetch-Site") not in (None, "same-origin")):
+            raise RequestBodyError("Requests require the app's exact local origin.", 403)
+        if json_body and (len(self.headers.get_all("Content-Type", [])) != 1
+                          or self.headers.get_content_type() != "application/json"):
+            raise RequestBodyError("Requests require application/json.", 415)
 
     def make_profile_store(self):
         """Override in isolated tests; real requests use the project-local store."""
@@ -109,9 +151,21 @@ class PlaygroundHandler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def do_HEAD(self):
+        try:
+            if urlsplit(self.path).path.startswith("/api/"):
+                self.require_local_read()
+        except RequestBodyError as error:
+            self.send_response(error.status)
+            self.end_headers()
+            return
         return self.serve_asset(head=True)
 
     def do_GET(self):
+        try:
+            if urlsplit(self.path).path.startswith("/api/"):
+                self.require_local_read()
+        except RequestBodyError as error:
+            return self.send_json(error.status, {"error": str(error)})
         if urlsplit(self.path).path == "/api/providers":
             return handle_provider(self)
         path = urlsplit(self.path).path
@@ -143,6 +197,7 @@ class PlaygroundHandler(BaseHTTPRequestHandler):
             return self.send_token_result(error.status, {"error":str(error)}, trace)
 
     def handle_post(self):
+        self.require_local_origin()
         if self.path == "/api/authorization-context":
             self.require_local_origin()
             try:
@@ -234,6 +289,10 @@ class PlaygroundHandler(BaseHTTPRequestHandler):
         self.send_json(status, trace.envelope(status, result) if trace else result)
 
     def do_DELETE(self):
+        try:
+            self.require_local_origin(json_body=False)
+        except RequestBodyError as error:
+            return self.send_json(error.status, {"error": str(error)})
         if not self.path.startswith("/api/profiles/"):
             return self.send_json(404, {"error": "Not found"})
         profile_id = self.path.rsplit("/", 1)[-1]

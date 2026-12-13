@@ -124,7 +124,7 @@ class RelayTestCase(unittest.TestCase):
         request = Request(
             self.base + path,
             data=json.dumps(payload).encode() if payload is not None else None,
-            headers={"Content-Type": "application/json", **(headers or {})},
+            headers={key:value for key,value in {"Content-Type":"application/json", "Origin":self.base, **(headers or {})}.items() if value is not None},
             method=method or ("POST" if payload is not None else "GET"),
         )
         try:

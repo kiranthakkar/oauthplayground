@@ -58,10 +58,10 @@ class ContextRouteTests(RelayTestCase):
         return reference
 
     def test_context_requires_exact_local_origin_and_json(self):
-        for headers in ({}, {'Origin':'https://other.example'}, {'Origin':self.base,'Content-Type':'text/plain'},
+        for headers in ({'Origin':None}, {'Origin':'https://other.example'}, {'Origin':self.base,'Content-Type':'text/plain'},
                         {'Origin':self.base,'Host':'rebound.example'}, {'Origin':self.base,'Sec-Fetch-Site':'cross-site'}):
             with self.subTest(headers=headers):
-                self.assertEqual(self.call('/api/authorization-context',{**CONNECTION,'state':STATE},headers=headers)[0],403)
+                self.assertEqual(self.call('/api/authorization-context',{**CONNECTION,'state':STATE},headers=headers)[0],415 if headers.get('Content-Type')=='text/plain' else 403)
 
     def test_code_exchange_and_refresh_use_retained_secret_and_actual_trace(self):
         reference=self.create_context()
@@ -94,7 +94,7 @@ class ContextRouteTests(RelayTestCase):
     def test_wrong_origin_or_retargeted_context_never_dispatches(self):
         reference=self.create_context()
         payload={**CONNECTION,**reference,'authorizationState':STATE,'params':{'grant_type':'authorization_code','code':'code'}}
-        for changes,headers in (({},{}), ({'tokenEndpoint':'https://other.example/token'},{'Origin':self.base}),
+        for changes,headers in (({}, {'Origin':None}), ({'tokenEndpoint':'https://other.example/token'},{'Origin':self.base}),
                                 ({'authorizationState':'wrong'},{'Origin':self.base})):
             with self.subTest(changes=changes),patch.object(transport,'urlopen') as outgoing:
                 status,_=self.call('/api/token',{**payload,**changes},headers=headers)

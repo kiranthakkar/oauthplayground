@@ -286,3 +286,9 @@ immutable in Oracle's schema. Saved trust forms expose a collapsed read-only
 Trust identifiers section with id and ocid when returned. Duplicates omit the
 original id/ocid/meta from new requests. Service-user rules display their priority
 and support explicit Move up/down without dispatch; first matching rule wins.
+
+Service-user PATCH/POST bodies omit the server-derived read-only $ref on
+impersonationServiceUsers entries. Retained writable OCIDs and unknown settings
+are preserved. Unchanged rules do not generate writes merely because saved
+responses include $ref. Read-back ignores only that derived reference; rule
+order, selected users and other reviewed writable settings remain verified.

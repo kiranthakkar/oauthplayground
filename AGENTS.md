@@ -417,3 +417,22 @@ On 2026-12-12 the user confirmed that ID-JAG inbound and outbound updates work
 through Playground after the successful standalone PUT test. Keep JWT OAuth/UPST
 and RPST trust updates unchanged. Final UPST/RPST testing and enabling OAuth/UPST
 on an existing ID-JAG trust are follow-up validation, not part of this checkpoint.
+
+## Release hardening
+
+Every HTTP request must have one exact loopback Host matching the server port.
+API reads reject foreign Origin/cross-site metadata. All POST/DELETE requests
+require the exact local Origin; POST requires application/json. Provider CSRF
+checks remain independent. Allow cross-site top-level GET callback navigation,
+without weakening API checks. Request/error logs must never include raw query
+strings or unparsed request lines containing callback credentials.
+
+Local .agentsafe/config and appconfig are ignored and untracked; preserve working
+copies. Only .agentsafe/config.example is a publishable setup example. Do not
+reintroduce machine configuration or encrypted stores to Git. Removing tracking
+does not remove previous history; never rewrite shared history automatically.
+
+Runtime trust rule updates/duplicates omit the read-only $ref from outgoing
+impersonationServiceUsers entries, preserving writable OCIDs/unknown data. Ignore
+only that derived reference in read-back, keep first-match ordering and compare
+all other reviewed writable settings. No-op rules with $ref must not cause writes.

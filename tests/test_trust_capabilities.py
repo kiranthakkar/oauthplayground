@@ -268,3 +268,63 @@ class CapabilityTests(unittest.TestCase):
         self.assertFalse(any(change['path']=='ocid' for change in plan['operations'][0]['body']['Operations']))
         self.assertEqual(self.apply(plan)['state'],'complete')
         self.assertEqual(saved['ocid'],loaded['ocid'])
+
+    def service_rules_with_refs(self):
+        saved=self.existing();saved.update(allowImpersonation=True,impersonationServiceUsers=[
+            {'rule':'sub eq specific','value':'one','$ref':'https://source.example/admin/v1/Users/one','future':'keep'},
+            {'rule':'sub eq *','value':'fallback','$ref':'https://source.example/admin/v1/Users/fallback'}])
+        self.edit['baseline']=trust_view(saved)
+        self.edit['settings'].update(allowImpersonation=True,impersonationServiceUsers=[
+            {'index':index,'rule':row['rule'],'value':row['value']}
+            for index,row in enumerate(saved['impersonationServiceUsers'])])
+        return saved
+
+    def test_reordering_saved_rules_never_sends_ref_and_accepts_generated_refs(self):
+        saved=self.service_rules_with_refs()
+        self.edit['settings']['impersonationServiceUsers'].reverse()
+        plan=self.prepare();body=plan['operations'][0]['body']
+        additions=[op for op in body['Operations'] if op['op']=='ADD' and op['path']=='impersonationServiceUsers']
+        self.assertEqual([row['value'] for row in additions[0]['value']],['fallback','one'])
+        self.assertFalse(any('$ref' in row for row in additions[0]['value']))
+        self.assertEqual(additions[0]['value'][1]['future'],'keep')
+        original=self.api.open
+        def provider(request,timeout):
+            response=original(request,timeout)
+            if request.get_method()=='PATCH':
+                for row in saved['impersonationServiceUsers']:
+                    row['$ref']='https://source.example/admin/v1/Users/'+row['value']
+            return response
+        with patch('backend.shared.transport.urlopen',side_effect=provider):result=self.apply(plan)
+        self.assertEqual(result['state'],'complete')
+        self.assertEqual(result['operations'][0]['result']['writeResult']['verification']['state'],'matched')
+
+    def test_unchanged_rules_with_ref_do_not_produce_rule_writes(self):
+        self.service_rules_with_refs();self.edit['common']['description']='Description only'
+        operations=self.prepare()['operations'][0]['body']['Operations']
+        self.assertFalse(any(op['path'].startswith('impersonationServiceUsers') for op in operations))
+
+    def test_changed_service_user_ignores_old_derived_ref_but_verifies_writable_settings(self):
+        self.service_rules_with_refs();self.edit['settings']['impersonationServiceUsers'][0]['value']='replacement'
+        plan=self.prepare()
+        additions=[op for op in plan['operations'][0]['body']['Operations'] if op['op']=='ADD' and op['path']=='impersonationServiceUsers']
+        self.assertEqual(additions[0]['value'][0]['value'],'replacement')
+        self.assertNotIn('$ref',additions[0]['value'][0]);self.assertEqual(self.apply(plan)['state'],'complete')
+        expected={'impersonationServiceUsers':[{'rule':'sub eq *','value':'one','future':'keep'}]}
+        observed={'impersonationServiceUsers':[{'rule':'sub eq *','value':'one','$ref':'generated','future':'lost'}]}
+        self.assertFalse(capabilities.matches(expected,observed,{'impersonationServiceUsers'}))
+
+    def test_duplicate_service_user_rules_do_not_post_readonly_refs(self):
+        saved=self.service_rules_with_refs()
+        self.payload.update(trustIds={},templateIds={'source':saved['id']})
+        self.edit['common'].update(name='Duplicate with rules',active=False)
+        operation=self.prepare()['operations'][0]
+        self.assertEqual(operation['method'],'POST')
+        self.assertFalse(any('$ref' in row for row in operation['body']['impersonationServiceUsers']))
+        self.assertEqual(operation['body']['impersonationServiceUsers'][0]['future'],'keep')
+        self.assertEqual(self.apply(self.prepare())['state'],'complete')
+
+    def test_writable_service_user_ocids_and_unknown_values_are_preserved(self):
+        row={'rule':'sub eq *','value':'one','ocid':'writable-ocid','future':{'keep':True},'$ref':'readonly'}
+        cleaned=capabilities.writable_service_user_rules([row])[0]
+        self.assertEqual(cleaned,{key:value for key,value in row.items() if key!='$ref'})
+        self.assertIn('$ref',row)

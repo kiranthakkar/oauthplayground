@@ -56,11 +56,18 @@ def complex_rows(incoming,original,keys,label,limit):
         identities.add(identity);result.append(row)
     return result
 
+def writable_service_user_rules(rows):
+    """$ref is server-derived; keep writable OCIDs and unknown saved settings."""
+    return [{key:deepcopy(value) for key,value in row.items() if key != "$ref"}
+            if isinstance(row,dict) else deepcopy(row) for row in rows]
+
 def array_changes(before,after,name,*,keys=None,clients=False):
     """Remove precise old values/entries and add only new values, never bulk clear."""
     old=before.get(name,[]) or [];new=after.get(name,[]) or []
-    if old==new:return []
     if not isinstance(old,list) or not isinstance(new,list):raise ProviderError("Invalid saved "+name+".")
+    if name=="impersonationServiceUsers":
+        old,new=writable_service_user_rules(old),writable_service_user_rules(new)
+    if old==new:return []
     changes=[]
     ordered=name=="impersonationServiceUsers"
     for value in old:
@@ -173,7 +180,10 @@ def prepare(adapter,environments,values,selections,mode,templates):
         body={"schemas":[directional.PATCH],"Operations":changes};method="PATCH" if changes else "NONE"
     else:
         # Copy only the trusted adapter's writable projection, never SCIM identity/meta.
-        after={key:value for key,value in after.items() if key not in ("id","ocid","meta")};body=deepcopy(after);method="POST"
+        after={key:value for key,value in after.items() if key not in ("id","ocid","meta")}
+        if "impersonationServiceUsers" in after:
+            after["impersonationServiceUsers"]=writable_service_user_rules(after["impersonationServiceUsers"])
+        body=deepcopy(after);method="POST"
     operation={"role":"source","capability":capability,"direction":capability,"domainUrl":env["domainUrl"],"trustId":selected_id,
         "method":method,"path":"/admin/v1/IdentityPropagationTrusts"+("/"+quote(selected_id,safe="") if selected_id else ""),
         "before":before,"after":after,"body":body,"etag":etag if selected_id else None,"fingerprint":directional.fingerprint(before),
@@ -190,6 +200,6 @@ def matches(expected,observed,fields):
         if isinstance(value,list):
             result=[json.dumps(canon(key,item),sort_keys=True) for item in value]
             return result if key=="impersonationServiceUsers" else sorted(result)
-        if isinstance(value,dict):return {k:canon(k,v) for k,v in value.items()}
+        if isinstance(value,dict):return {k:canon(k,v) for k,v in value.items() if not (key=="impersonationServiceUsers" and k=="$ref")}
         return value.lower() if key in ("oauthClients","idJagOauthClientIds","inboundIdJagCrossDomainClientId") and isinstance(value,str) else value
     return all(canon(key,expected.get(key))==canon(key,observed.get(key)) for key in fields)
