@@ -451,10 +451,8 @@ input[readonly],textarea[readonly] { color:var(--label); }
 #providerWorkspace > .section-heading > .provider-help { margin:0 auto 0 0; }
 #providerWorkspace > .section-heading > div:has(> #providerHeading[hidden]) { display:none; }
 
-/* Compact two-line fields in the trust editor; longer lists remain resizable. */
-#trustEdit_description,
-#trustEdit_oauthClients,
-#idJagTrustEditor .trust-policy-fields textarea {
+/* One compact size for static and dynamically rendered trust fields. */
+#providerWorkspace textarea {
   min-height:64px;
   height:64px;
   padding:8px 10px;
