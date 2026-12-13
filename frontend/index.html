@@ -284,11 +284,11 @@
  <p class="hint source-form-status" id="directionalNotice"></p>
  <p class="hint" id="directionalLegacyHint">Direction changes the editor only. Shared settings and OAuth client lists can affect other uses of the same trust. Switching direction does not move a trust between domains.</p>
  <div class="fields">
-  <label>Trust name *<input id="trustEdit_name" autocomplete="off"></label>
-  <label>Issuer (exact token iss) *<input id="trustEdit_issuer" type="url" autocomplete="off"></label>
+  <label>Trust name *<input id="trustEdit_name" autocomplete="off" aria-describedby="trustNameHint"><span id="trustNameHint" class="hint" hidden>Immutable in Oracle after creation. Duplicate to create a separately named trust.</span></label>
+  <label>Issuer (exact token iss) *<input id="trustEdit_issuer" type="url" autocomplete="off"><span class="hint">Editable in Oracle. Changes affect every use of this trust; match the token iss exactly.</span></label>
   <label class="full">Description<textarea id="trustEdit_description"></textarea></label>
   <label class="check-label"><input id="trustEdit_active" type="checkbox"> Trust active</label>
-  <p class="hint">Type: <strong id="directionalType">JWT</strong><span id="trustIdJagIndicator"> · ID-JAG enabled: <strong id="directionalIdJag">true</strong></span></p>
+  <p class="hint">Type: <strong id="directionalType">JWT</strong> (fixed by this form)<span id="trustIdJagIndicator"> · ID-JAG enabled: <strong id="directionalIdJag">true</strong></span></p>
   <label>oauthClients — top-level list<select id="trustEdit_oauthMode"><option value="policies">Use policy clients (retain existing clients)</option><option value="custom">Custom list — enter client IDs manually</option><option value="omit">Omit optional field</option></select></label>
   <label>oauthClients<textarea id="trustEdit_oauthClients"></textarea><span class="hint" id="trustOauthHint">Custom list sets this top-level array to the IDs you enter. It does not create clients. ID-JAG authorization uses idJagClients and its nested client lists.</span></label>
  </div>
@@ -304,6 +304,7 @@
   <div id="trustSubjectTypeField"><span>Subject type</span><p><strong id="trustSubjectTypeValue">User</strong></p><p class="hint" id="trustSubjectTypeHint"></p><input id="trustEdit_subjectType" type="hidden"></div>
  </div>
  <div class="fields" id="jwtTrustFields" hidden></div>
+ <details id="trustIdentityDetails" hidden><summary>Trust identifiers (read-only)</summary><dl class="trust-summary trust-identifiers"><dt>Trust ID</dt><dd id="trustIdentityId"></dd><dt>OCID</dt><dd id="trustIdentityOcid"></dd></dl></details>
  <details><summary>Saved trust JSON (read-only)</summary><pre id="directionalSavedJson" class="token-value"></pre></details>
  <details><summary>Trust schema and shared settings</summary><p class="hint">Schema: urn:ietf:params:scim:schemas:oracle:idcs:IdentityPropagationTrust. This form edits the selected capability and common fields. Existing settings outside this form’s scope are preserved.</p></details>
 </section>

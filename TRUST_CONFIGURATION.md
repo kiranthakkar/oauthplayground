@@ -278,3 +278,11 @@ Live validation checkpoint (2026-12-12): the user confirmed ID-JAG inbound and
 outbound updates work through Playground. Final JWT-to-UPST/RPST testing and
 enabling OAuth/UPST on an existing ID-JAG trust remain planned follow-up checks;
 those runtime trust workflows retain their current PATCH updates.
+
+Trust form guidance: lists use one value per line. Issuer remains editable and
+shared across capabilities; name is immutable after creation. JWT type and the
+runtime subject type are fixed by these capability forms, rather than marked
+immutable in Oracle's schema. Saved trust forms expose a collapsed read-only
+Trust identifiers section with id and ocid when returned. Duplicates omit the
+original id/ocid/meta from new requests. Service-user rules display their priority
+and support explicit Move up/down without dispatch; first matching rule wins.

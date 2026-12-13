@@ -187,7 +187,7 @@ def prepare(adapter,environments,values,selections,mode,templates):
         after.update(desired)
         for key in managed-set(desired):after.pop(key,None)
         if not before:
-            after={key:value for key,value in after.items() if key not in ("id","meta")}
+            after={key:value for key,value in after.items() if key not in ("id","ocid","meta")}
             # A duplicate is a new ID-JAG trust too; do not copy this unrelated setting.
             after.pop("allowImpersonation",None)
             if direction=="inbound":after.pop("subjectType",None)

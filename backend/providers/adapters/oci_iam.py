@@ -13,7 +13,7 @@ from backend.shared.urls import https_url
 
 SCHEMA = "urn:ietf:params:scim:schemas:oracle:idcs:IdentityPropagationTrust"
 PATCH = "urn:ietf:params:scim:api:messages:2.0:PatchOp"
-TRUST_FIELDS = ["id", "name", "type", "issuer", "active", "idJagEnabled", "idJagClients",
+TRUST_FIELDS = ["id", "ocid", "name", "type", "issuer", "active", "idJagEnabled", "idJagClients",
                 "description", "oauthClients", "publicKeyEndpoint", "publicCertificate", "subjectClaimName",
                 "subjectMappingAttribute", "subjectType", "allowImpersonation", "meta"] + _trust_capabilities.EXTRA_FIELDS
 TRUST_ATTRIBUTES = ",".join(TRUST_FIELDS)

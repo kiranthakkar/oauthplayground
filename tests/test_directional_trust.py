@@ -817,3 +817,18 @@ class DirectionalTrustTests(unittest.TestCase):
         self.assertEqual(self.apply(plan)['state'],'complete')
         self.assertEqual(trust['idJagClients'][:3],original)
         self.assertEqual(trust['idJagClients'][-1][C],['new-client'])
+
+    def test_idjag_duplicates_never_copy_original_ocid(self):
+        from backend.providers.adapters.oci_iam import trust_view
+        trust,e=self.existing();trust['ocid']='ocid1.identitypropagationtrust.original'
+        e['baseline']=trust_view(trust)
+        self.payload.update(trustIds={},templateIds={'source':trust['id']})
+        e['common'].update(name='Separate duplicate',active=False)
+        for direction in ('inbound','outbound'):
+            e['direction']=direction
+            with self.subTest(direction=direction):
+                op=self.prepare()['operations'][0]
+                self.assertEqual(op['method'],'POST')
+                self.assertTrue({'id','ocid','meta'}.isdisjoint(op['body']))
+                self.assertNotIn('ocid',op['after'])
+        self.assertEqual(trust['ocid'],'ocid1.identitypropagationtrust.original')

@@ -4,6 +4,7 @@ import {jwtDraft,renderJwtFields,jwtPayload} from './jwt-trust.js';
 import {capabilityLabel} from './trust-capabilities.js';
 const POLICY=['idJagOauthClientIds','outboundIdJagPermittedScopes','outboundIdJagPermittedResources','inboundIdJagCrossDomainClientId','outboundIdJagAud'];
 const LABELS=POLICY;
+const LIST_HINTS={idJagOauthClientIds:'One OAuth client ID per line.',inboundIdJagCrossDomainClientId:'One source OAuth client ID per line.',outboundIdJagPermittedScopes:'One scope per line.',outboundIdJagPermittedResources:'One resource identifier per line.',outboundIdJagAud:'One audience per line.'};
 const INPUTS=['name','description','issuer','oauthMode','oauthClients','keyMethod','publicKeyEndpoint','publicCertificate','subjectClaimName','subjectMappingAttribute','subjectType'];
 const INBOUND=new Set(['subjectClaimName','subjectMappingAttribute','subjectType']);
 const split=value=>value.trim().split(/\s+/).filter(Boolean);
@@ -151,9 +152,15 @@ function renderControls(){
   $('#trustIdJagIndicator').hidden=runtime;
   $('#trustSubjectTypeValue').textContent=draft.values.subjectType||'Not configured';
   const requiredSubjectType=draft.capability==='jwt-rpst'?'Resource':'User';
-  $('#trustSubjectTypeHint').textContent=runtime&&draft.values.subjectType!==requiredSubjectType?'This capability requires '+requiredSubjectType+'. The saved trust has a different subject type.':runtime?'Fixed for this capability.':'';
+  $('#trustSubjectTypeHint').textContent=runtime&&draft.values.subjectType!==requiredSubjectType?'This capability requires '+requiredSubjectType+'. The saved trust has a different subject type.':runtime?'Fixed by this form for the selected capability; Oracle defines subjectType as editable.':'';
   $('#directionalType').textContent=viewing?(draft.baseline?.type||'Not set'):'JWT';
   $('#directionalSavedJson').textContent=draft.baseline?JSON.stringify(draft.baseline,null,2):'No existing trust selected.';
+  const savedIdentity=Boolean(draft.baseline?.id)&&!['create','duplicate'].includes(wizard.actions[active]);
+  $('#trustIdentityDetails').hidden=!savedIdentity;
+  $('#trustIdentityId').textContent=savedIdentity?draft.baseline.id:'';
+  $('#trustIdentityOcid').textContent=savedIdentity?(draft.baseline.ocid||'Not returned by OCI.'):'';
+  const immutableName=wizard.actions[active]==='edit';
+  $('#trustNameHint').hidden=!immutableName;
   for(const key of INPUTS){
     const input=$('#trustEdit_'+key);
     const unrelated=INBOUND.has(key)&&draft.direction==='outbound'&&!runtime;
@@ -161,14 +168,14 @@ function renderControls(){
     if(label)label.hidden=focused&&((unrelated)||(key==='oauthMode'&&runtime)||(key==='publicCertificate'&&draft.values.keyMethod!=='certificate')||(key==='publicKeyEndpoint'&&draft.values.keyMethod!=='endpoint')||(runtime&&draft.capability==='jwt-rpst'&&['subjectClaimName','subjectMappingAttribute'].includes(key)));
     const methodInactive=(key==='publicCertificate'&&draft.values.keyMethod!=='certificate')||
       (key==='publicKeyEndpoint'&&draft.values.keyMethod!=='endpoint');
-    input.disabled=viewing||unrelated||methodInactive||(key==='subjectType')||(key==='oauthClients'&&draft.values.oauthMode!=='custom');
+    input.disabled=viewing||(key==='name'&&immutableName)||unrelated||methodInactive||(key==='subjectType')||(key==='oauthClients'&&draft.values.oauthMode!=='custom');
     input.setAttribute('aria-disabled',String(input.disabled));
   }
   $('#trustKeyHint').textContent=runtime&&draft.capability==='jwt-rpst'?'Public key used to verify the source JWT. This is separate from the workload public key supplied in the token exchange.':runtime?'The trusted JWT issuer’s verification key is shared by every use of this trust.':draft.direction==='outbound'?
     'New JWT trusts require a public-key endpoint or public X.509 certificate for trust configuration. Outbound ID-JAG issuance does not read this key. Changes affect the shared trust and must be reviewed.':
     'Inbound uses the trusted source issuer’s public key to verify the ID-JAG signature. Choose an HTTPS public-key endpoint or public X.509 certificate.';
   $('#trustPolicyIntro').textContent=focused?(draft.direction==='inbound'?'Each policy pairs target client IDs with accepted source client IDs. Other policies are preserved.':'Each policy authorizes issuing client IDs, scopes and resources. outboundIdJagAud is optional and depends on the domain schema.'):'A policy may have inbound and outbound settings. Unrelated fields are preserved.';
-  $('#trustOauthHint').textContent=runtime?(draft.capability==='jwt-rpst'?'Existing OAuth client IDs, one per line. Optional only when using OCI principal authentication instead of OAuth client authentication.':'Required: existing OAuth client IDs allowed to exchange a JWT. This does not create applications.'):'Custom list sets the top-level oauthClients array. ID-JAG client authorization uses the nested idJagClients bindings.';
+  $('#trustOauthHint').textContent=runtime?(draft.capability==='jwt-rpst'?'Existing OAuth client IDs, one per line. Optional only when using OCI principal authentication instead of OAuth client authentication.':'One OAuth client ID per line. Required: existing clients allowed to exchange a JWT. This does not create applications.'):'One OAuth client ID per line. Custom list sets the top-level oauthClients array; ID-JAG authorization uses nested idJagClients bindings.';
   $('#trustSubjectTypeField').hidden=!runtime;
   $('#trustEdit_active').disabled=viewing;
   // Policy nodes retain their position and values while direction only changes editability.
@@ -218,9 +225,10 @@ function renderRows(){
       const label=node('label',LABELS[i]),input=node('textarea');
       input.id='trustPolicy_'+row.id+'_'+key;input.value=row[key];input.autocomplete='off';input.spellcheck=false;
       input.setAttribute('aria-label','idJagClients['+index+'].'+key);
-      input.setAttribute('aria-describedby','trustPolicyHint_'+row.id);
+      input.setAttribute('aria-describedby','trustPolicyHint_'+row.id+' '+input.id+'_hint');
       input.oninput=()=>{if(input.disabled)return;row[key]=input.value;changed();renderRowControls();};
-      label.append(input);fields.append(label);
+      const help=node('span',LIST_HINTS[key]);help.className='hint';help.id=input.id+'_hint';
+      label.append(input,help);fields.append(label);
     });
     section.append(fields);container.append(section);
   });

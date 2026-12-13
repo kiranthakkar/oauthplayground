@@ -459,3 +459,7 @@ input[readonly],textarea[readonly] { color:var(--label); }
   height:64px;
   padding:8px 10px;
 }
+
+.trust-rule-actions {display:flex;flex-wrap:wrap;gap:6px;align-self:start;margin-top:20px;max-width:190px;}
+.trust-identifiers dd {overflow-wrap:anywhere;min-width:0;}
+@media(max-width:700px){.trust-rule-actions{margin-top:0;max-width:none;}}

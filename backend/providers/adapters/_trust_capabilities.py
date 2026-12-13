@@ -101,6 +101,8 @@ def prepare(adapter,environments,values,selections,mode,templates):
         base,etag=adapter.selected(env,origin_id,baseline.get("issuer"),False,allow_impersonation=True)
         if directional.snapshot(base)!=directional.snapshot(baseline):raise ProviderError("Trust changed since loading. Read it again.",409)
     elif baseline is not None:raise ProviderError("A new trust cannot include an existing snapshot.")
+    if selected_id and name!=base.get("name"):
+        raise ProviderError("Trust names cannot be changed after creation. Restore the saved name, or use Duplicate to create a separately named trust.")
     if template_id and (name==base.get("name") or common["active"]):raise ProviderError("Duplicates require a new name and must start inactive.")
     if common["active"] and any(t.get("active") is True and t.get("issuer")==issuer and t.get("id")!=selected_id for t in adapter.trusts(env)):
         raise ProviderError("Another active trust matches this issuer. Select it rather than creating a duplicate.")
@@ -171,7 +173,7 @@ def prepare(adapter,environments,values,selections,mode,templates):
         body={"schemas":[directional.PATCH],"Operations":changes};method="PATCH" if changes else "NONE"
     else:
         # Copy only the trusted adapter's writable projection, never SCIM identity/meta.
-        after={key:value for key,value in after.items() if key not in ("id","meta")};body=deepcopy(after);method="POST"
+        after={key:value for key,value in after.items() if key not in ("id","ocid","meta")};body=deepcopy(after);method="POST"
     operation={"role":"source","capability":capability,"direction":capability,"domainUrl":env["domainUrl"],"trustId":selected_id,
         "method":method,"path":"/admin/v1/IdentityPropagationTrusts"+("/"+quote(selected_id,safe="") if selected_id else ""),
         "before":before,"after":after,"body":body,"etag":etag if selected_id else None,"fingerprint":directional.fingerprint(before),

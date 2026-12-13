@@ -187,10 +187,12 @@ class CapabilityTests(unittest.TestCase):
         self.payload['fields']['capabilityEdit']=jwt_edit();self.edit['verification']['publicCertificate']='PRIVATE KEY'
         with self.assertRaises(ProviderError):self.prepare()
     def test_duplicate_is_inactive_and_preserves_supported_opposite_settings(self):
-        saved=self.existing();self.payload['trustIds']={};self.payload['templateIds']={'source':'source-new'}
+        saved=self.existing();saved['ocid']='ocid1.identitypropagationtrust.original';self.edit['baseline']=trust_view(saved)
+        self.payload['trustIds']={};self.payload['templateIds']={'source':'source-new'}
         with self.assertRaises(ProviderError):self.prepare()
         self.edit['common'].update(name='Copy',active=False)
         plan=self.prepare();self.assertFalse(plan['operations'][0]['body']['active'])
+        self.assertTrue({'id','ocid','meta'}.isdisjoint(plan['operations'][0]['body']))
         self.assertEqual(plan['operations'][0]['body']['idJagClients'],saved['idJagClients'])
     def test_plan_and_outcomes_never_contain_admin_credentials(self):
         plan=self.prepare();result=self.apply(plan)
@@ -215,3 +217,54 @@ class CapabilityTests(unittest.TestCase):
         with self.assertRaises(ProviderError):self.prepare()
         self.edit['settings']['claimValidations']=[];self.edit['settings']['claimPropagations']=['bad-prefix']
         with self.assertRaises(ProviderError):self.prepare()
+
+    def test_existing_runtime_trust_cannot_be_renamed_before_dispatch(self):
+        saved=self.existing();original=copy.deepcopy(saved)
+        for capability in ('jwt-oauth','jwt-upst','jwt-rpst'):
+            self.edit['capability']=capability
+            self.edit['common'].update(name='New JWT UPST trust',active=False,description='Changed')
+            start=len(self.api.requests)
+            with self.subTest(capability=capability),self.assertRaisesRegex(ProviderError,'names cannot be changed'):
+                self.prepare()
+            self.assertTrue(all(request.get_method()=='GET' for request in self.api.requests[start:]))
+            self.assertEqual(saved,original)
+
+    def test_active_and_description_update_excludes_unchanged_name(self):
+        saved=self.existing();name=saved['name']
+        self.edit['common'].update(active=False,description='Updated description')
+        plan=self.prepare();operation=plan['operations'][0]
+        self.assertEqual(operation['method'],'PATCH')
+        self.assertEqual(operation['body']['Operations'],[
+            {'op':'REPLACE','path':'active','value':False},
+            {'op':'REPLACE','path':'description','value':'Updated description'}])
+        self.assertEqual(self.apply(plan)['state'],'complete')
+        self.assertEqual(saved['name'],name)
+        self.assertFalse(saved['active'])
+        self.assertEqual(saved['description'],'Updated description')
+
+    def test_service_user_rule_reordering_preserves_bound_values_and_is_verified(self):
+        saved=self.existing();saved.update(allowImpersonation=True,impersonationServiceUsers=[
+            {'rule':'sub eq specific','value':'one','future':'retain'},
+            {'rule':'sub eq *','value':'fallback'}])
+        self.edit['baseline']=trust_view(saved)
+        self.edit['settings'].update(allowImpersonation=True,impersonationServiceUsers=[
+            {'index':1,'rule':'sub eq *','value':'fallback'},
+            {'index':0,'rule':'sub eq specific','value':'one'}])
+        expected=list(reversed(copy.deepcopy(saved['impersonationServiceUsers'])))
+        plan=self.prepare()
+        self.assertEqual(plan['operations'][0]['after']['impersonationServiceUsers'],expected)
+        result=self.apply(plan)
+        self.assertEqual(result['state'],'complete')
+        self.assertEqual(saved['impersonationServiceUsers'],expected)
+        self.assertEqual(result['operations'][0]['result']['writeResult']['verification']['state'],'matched')
+
+    def test_trust_reads_include_ocid_without_sending_it_as_runtime_edit(self):
+        saved=self.existing();saved['ocid']='ocid1.identitypropagationtrust.synthetic'
+        loaded=self.service.read({'providerId':'oci-iam','operationId':'idjag-trust-pair',
+            'environment':ENVS['source'],'kind':'trusts'})['trusts'][0]
+        self.assertEqual(loaded['ocid'],saved['ocid'])
+        self.edit['baseline']=loaded;self.edit['common']['description']='Edited description'
+        plan=self.prepare()
+        self.assertFalse(any(change['path']=='ocid' for change in plan['operations'][0]['body']['Operations']))
+        self.assertEqual(self.apply(plan)['state'],'complete')
+        self.assertEqual(saved['ocid'],loaded['ocid'])

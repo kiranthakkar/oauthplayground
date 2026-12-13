@@ -27,7 +27,7 @@ export function renderJwtFields(draft,viewing,changed){
     input('clientClaimName','clientClaimName (optional)',{parent:claims,hint:'JWT claim identifying the calling application, e.g. aud or appid.'});
     input('clientClaimValues','clientClaimValues (optional)',{parent:claims,area:true,hint:'Allowed values, one per line. Configure together with clientClaimName.'});
   }
-  if(resource)input('claimPropagations','claimPropagations (optional)',{area:true,hint:'At most 3 ext_ claim names carried into RPST.'});
+  if(resource)input('claimPropagations','claimPropagations (optional)',{area:true,hint:'One ext_ claim name per line; maximum 3 names carried into RPST.'});
   function rows(key,keys,limit,title){
     const section=node('section');section.id='jwtTrustRules_'+key;section.className='full trust-rule-section';
     const heading=node('div');heading.className='trust-rule-heading';heading.append(node('h4',title));
@@ -38,11 +38,21 @@ export function renderJwtFields(draft,viewing,changed){
     if(key==='impersonationServiceUsers'&&v.allowImpersonation){const help=node('p',serviceUserStatus());help.className='hint';section.append(help);}
     v[key].forEach((row,index)=>{
       const line=node('div');line.className='fields trust-rule-row jwt-rule-row';
-      for(const name of keys){if(key==='impersonationServiceUsers'&&name==='value'&&v.allowImpersonation){appendServiceUserSelector(line,row,index,viewing,changed);continue;}const label=node('label',name),control=node('input');control.id='jwtTrust_'+key+'_'+index+'_'+name;control.value=row[name];control.disabled=viewing;control.oninput=()=>{row[name]=control.value;changed();};label.append(control);line.append(label);}
-      const remove=node('button','Remove rule');remove.type='button';remove.className='secondary compact-action trust-rule-remove';remove.disabled=viewing;remove.onclick=()=>{v[key].splice(index,1);changed();renderJwtFields(draft,viewing,changed);};line.append(remove);section.append(line);
+      for(const name of keys){if(key==='impersonationServiceUsers'&&name==='value'&&v.allowImpersonation){appendServiceUserSelector(line,row,index,viewing,changed);continue;}const label=node('label',key==='impersonationServiceUsers'&&name==='rule'?'Rule '+(index+1):name),control=node('input');control.id='jwtTrust_'+key+'_'+index+'_'+name;control.value=row[name];control.disabled=viewing;control.oninput=()=>{row[name]=control.value;changed();};label.append(control);line.append(label);}
+      const actions=node('div');actions.className='trust-rule-actions';
+      const remove=node('button','Remove rule');remove.id='jwtTrust_'+key+'_'+index+'_remove';remove.type='button';remove.className='secondary compact-action';remove.disabled=viewing;remove.onclick=()=>{if(viewing)return;v[key].splice(index,1);changed();renderJwtFields(draft,viewing,changed);};actions.append(remove);
+      if(key==='impersonationServiceUsers'){
+        for(const [direction,offset] of [['up',-1],['down',1]]){
+          const move=node('button','Move '+direction);move.id='jwtTrust_'+key+'_'+index+'_'+direction;move.type='button';move.className='secondary compact-action';
+          move.setAttribute('aria-label','Move service-user rule '+(index+1)+' '+direction);
+          move.disabled=viewing||index+offset<0||index+offset>=v[key].length;
+          move.onclick=()=>{if(move.disabled)return;[v[key][index],v[key][index+offset]]=[v[key][index+offset],v[key][index]];changed();renderJwtFields(draft,viewing,changed);};actions.append(move);
+        }
+      }
+      line.append(actions);section.append(line);
     });
     const add=node('button','Add '+(key==='claimValidations'?'claim validation':'service-user rule'));add.id='jwtTrust_add_'+key;add.type='button';add.className='secondary';add.disabled=viewing||v[key].length>=limit;add.onclick=()=>{v[key].push({index:null,...Object.fromEntries(keys.map(k=>[k,'']))});changed();renderJwtFields(draft,viewing,changed);};section.append(add);
-    const hint=node('p',key==='claimValidations'?'All name/value conditions must match exactly. Maximum 5 rules.':'rule: e.g. sub eq *. value: existing service-user ID. First matching rule wins; no user is created.');hint.className='hint';section.append(hint);container.append(section);
+    const hint=node('p',key==='claimValidations'?'All conditions must match exactly. Each row has one claim name and one expected string value; maximum 5 rules.':'Rules run from top to bottom; the first match wins. Use Move up/down to set priority. Example: sub eq *. Select an existing service user; no user is created.');hint.className='hint';section.append(hint);container.append(section);
   }
   if(resource)rows('claimValidations',['name','value'],5,'claimValidations (optional)');
   else if(v.allowImpersonation||v.impersonationServiceUsers.length){
