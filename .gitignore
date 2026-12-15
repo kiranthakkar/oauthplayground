@@ -4,3 +4,11 @@ profiles.json
 venv/
 .agentsafe/config.lock
 __pycache__/
+.venv-oauthplayground/
+
+# Machine-local encrypted storage and AgentSafe settings (examples remain public).
+/appconfig
+/.agentsafe/config
+/profiles.tmp
+/appconfig.tmp
+/.agentsafe/config.tmp
